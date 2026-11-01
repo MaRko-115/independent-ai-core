@@ -1,11 +1,11 @@
 {
   "name": "independent-ai-core",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Provider-agnostic foundation for an independent AI platform.",
   "scripts": {
     "test": "node --test",
-    "check": "node --check src/index.js && node --check src/http.js && node --check src/core/model-registry.js && node --check src/core/task-router.js && node --check src/providers/contracts.js && node --check src/providers/cloudflare-ai.js && node --check src/providers/openai-compatible.js"
+    "check": "node --check src/index.js && node --check src/http.js && node --check src/core/model-registry.js && node --check src/core/task-router.js && node --check src/providers/contracts.js && node --check src/providers/cloudflare-ai.js && node --check src/providers/openai-compatible.js && node --check src/storage/d1-store.js"
   }
 }
