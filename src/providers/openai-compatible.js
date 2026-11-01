@@ -20,7 +20,7 @@ function resolveEndpoint(baseUrl) {
     });
   }
 
-  url.pathname = `${url.pathname.replace(/\\/$/, "")}/chat/completions`;
+  url.pathname = `${url.pathname.replace(/\/$/, "")}/chat/completions`;
   url.search = "";
   url.hash = "";
   return url.toString();
