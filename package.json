@@ -1,0 +1,11 @@
+{
+  "name": "independent-ai-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Provider-agnostic foundation for an independent AI platform.",
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check src/index.js && node --check src/http.js"
+  }
+}

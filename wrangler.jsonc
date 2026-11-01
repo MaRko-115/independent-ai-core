@@ -1,0 +1,6 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "independent-ai-core",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-02"
+}
