@@ -1,10 +1,8 @@
-# API contract (phase 1)
-
-Base URL: the deployed Worker URL, once deployment is explicitly configured.
+# API contract
 
 ## GET /healthz
 
-Returns service health and a truthful list of implemented capabilities.
+Returns service health, configured provider identifiers, and implemented capability flags. Provider configuration does not prove remote availability.
 
 ## POST /v1/chat
 
@@ -15,21 +13,27 @@ Request:
 ```json
 {
   "message": "Hello",
-  "conversation_id": "optional-client-generated-id"
+  "conversation_id": "optional-client-generated-id",
+  "provider": "optional-provider-preference"
 }
 ```
 
-The route currently validates authentication and input, then returns HTTP 501 with `inference_not_implemented`. No model is called and no message is stored in this phase.
+The `provider` field is optional and only changes provider preference. It cannot specify a URL or credentials. The router tries configured providers that support chat and falls back only after retryable failures.
 
-## Error format
+Success response:
 
 ```json
 {
-  "error": {
-    "code": "stable_error_code",
-    "message": "Safe description"
+  "conversation_id": null,
+  "reply": "Provider response",
+  "provider": "provider-id",
+  "model": "model-id",
+  "routing": {
+    "selected_provider": "provider-id",
+    "attempted_providers": ["provider-id"],
+    "fallback_used": false
   }
 }
 ```
 
-Common statuses: 400 invalid request, 401 unauthorized, 403 origin rejected, 405 method not allowed, 413 body too large, 415 unsupported media type, 500 internal error, 501 inference not implemented, and 503 missing server configuration.
+If no provider is configured, the endpoint returns HTTP 503 with `no_provider_available`. Provider credentials must remain server-side.
