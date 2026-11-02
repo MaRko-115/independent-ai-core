@@ -23,8 +23,8 @@ export function validateAuditEvent({
   if (Object.keys(metadata).some((key) => !allowedKeys.has(key))) {
     throw new TypeError("Audit metadata contains an unsupported field.");
   }
-  if (metadata.method !== undefined && !METHODS.has(metadata.method)) throw new TypeError("Invalid audit method.");
-  if (metadata.route !== undefined && !ROUTES.has(metadata.route)) throw new TypeError("Invalid audit route.");
+  if (!METHODS.has(metadata.method)) throw new TypeError("Invalid or missing audit method.");
+  if (!ROUTES.has(metadata.route)) throw new TypeError("Invalid or missing audit route.");
   if (metadata.credentialVersion !== undefined && !CREDENTIAL_VERSIONS.has(metadata.credentialVersion)) {
     throw new TypeError("Invalid audit credential version.");
   }
