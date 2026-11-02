@@ -6,6 +6,8 @@ import { OpenAICompatibleProvider } from "./providers/openai-compatible.js";
 import { D1Store } from "./storage/d1-store.js";
 
 const MAX_MESSAGE_LENGTH = 12_000;
+const MAX_TEXT_UPLOAD_BYTES = 100_000;
+const MAX_PDF_UPLOAD_BYTES = 1_000_000;
 
 function isAuthorized(request, env) {
   const expected = env.API_BEARER_TOKEN;
@@ -40,6 +42,45 @@ function requireStore(env) {
   return new D1Store(env.DB, env.OWNER_SCOPE_ID ?? "single-owner");
 }
 
+async function readBoundedBody(request, maxBytes) {
+  if (!request.body) return { ok: true, bytes: new Uint8Array() };
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try {
+          await reader.cancel();
+        } catch {
+          // The size limit is already enforced.
+        }
+        return { ok: false, reason: "too_large" };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { ok: false, reason: "read_failed" };
+  }
+
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, bytes };
+}
+
+function declaredBodyTooLarge(request, maxBytes) {
+  const header = request.headers.get("content-length");
+  if (header === null || !/^\d+$/.test(header)) return false;
+  return Number(header) > maxBytes;
+}
+
 async function route(request, env) {
   const url = new URL(request.url);
   if (request.method === "OPTIONS") return new Response(null, { status: 204 });
@@ -49,7 +90,7 @@ async function route(request, env) {
     return jsonResponse({
       status: "ok",
       service: "independent-ai-core",
-      phase: "conversation-memory-foundation",
+      phase: "conversation-memory-knowledge-foundation",
       providers_configured: router.registry.candidates({ task: "chat" }).map((provider) => provider.id),
       capabilities: {
         request_validation: true,
@@ -58,8 +99,10 @@ async function route(request, env) {
         model_inference: router.registry.candidates({ task: "chat" }).length > 0,
         persistent_conversations: Boolean(env.DB),
         explicit_memory: Boolean(env.DB),
+        document_ingestion: Boolean(env.DB),
+        pdf_text_extraction: Boolean(env.DB) && env.PDF_INGESTION_ENABLED === "true",
+        scanned_pdf_ocr: false,
         semantic_retrieval: false,
-        document_ingestion: false,
         tools: false
       }
     });
@@ -89,51 +132,112 @@ async function route(request, env) {
     }
 
     if (isKnowledgePath) {
-      let contentType = "";
-      let title = "";
-      // Validate upload metadata before checking storage so unsupported files get
-      // a deterministic 415 response even when D1 has not been configured.
       if (url.pathname === "/v1/knowledge/upload" && request.method === "POST") {
-        contentType = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-        if (!["text/plain", "text/markdown"].includes(contentType)) {
-          return jsonResponse({ error: { code: "unsupported_media_type", message: "Only text/plain and text/markdown uploads are supported currently." } }, 415);
-        }
-        title = url.searchParams.get("title") ?? "";
+        const contentType = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+        const title = url.searchParams.get("title") ?? "";
         if (!title.trim() || title.length > 200) {
           return jsonResponse({ error: { code: "invalid_document_title", message: "Provide title in the query string (up to 200 characters)." } }, 400);
         }
-      }
-      if (url.pathname === "/v1/knowledge/upload" && request.method === "POST") {
-        const declaredLength = Number(request.headers.get("content-length") ?? 0);
-        if (declaredLength > 100_000) {
-          return jsonResponse({ error: { code: "body_too_large", message: "Upload exceeds the 100000-byte limit." } }, 413);
+
+        if (contentType === "application/pdf") {
+          if (env.PDF_INGESTION_ENABLED !== "true") {
+            return jsonResponse({
+              error: {
+                code: "pdf_ingestion_disabled",
+                message: "PDF extraction is installed but disabled by default. Enable it only after verifying that the hosting CPU limit can handle parsing."
+              }
+            }, 503);
+          }
+          if (declaredBodyTooLarge(request, MAX_PDF_UPLOAD_BYTES)) {
+            return jsonResponse({ error: { code: "body_too_large", message: "PDF uploads are limited to 1,000,000 bytes." } }, 413);
+          }
+          if (!store) {
+            return jsonResponse({ error: { code: "storage_not_configured", message: "Configure and migrate the D1 binding before using knowledge endpoints." } }, 503);
+          }
+          const body = await readBoundedBody(request, MAX_PDF_UPLOAD_BYTES);
+          if (!body.ok) {
+            const tooLarge = body.reason === "too_large";
+            return jsonResponse({
+              error: {
+                code: tooLarge ? "body_too_large" : "invalid_body",
+                message: tooLarge ? "PDF uploads are limited to 1,000,000 bytes." : "Upload body could not be read."
+              }
+            }, tooLarge ? 413 : 400);
+          }
+
+          let extracted;
+          try {
+            const { extractPdfText } = await import("./knowledge/pdf.js");
+            extracted = await extractPdfText(body.bytes);
+          } catch (error) {
+            const status = Number.isInteger(error?.status) ? error.status : 400;
+            const code = typeof error?.code === "string" ? error.code : "invalid_pdf";
+            const message = typeof error?.message === "string" ? error.message : "The PDF could not be processed.";
+            return jsonResponse({ error: { code, message } }, status);
+          }
+
+          try {
+            const document = await store.addTextDocument({
+              title,
+              text: extracted.text,
+              mimeType: "application/pdf"
+            });
+            return jsonResponse({
+              document: { ...document, source_pages: extracted.totalPages, stored_original_file: false }
+            }, 201);
+          } catch (error) {
+            const tooLarge = error instanceof RangeError;
+            return jsonResponse({
+              error: {
+                code: tooLarge ? "document_too_large" : "document_write_failed",
+                message: tooLarge ? "Extracted PDF text exceeds the supported document size." : "PDF text could not be indexed."
+              }
+            }, tooLarge ? 413 : 503);
+          }
         }
-        let bytes;
-        try {
-          bytes = new Uint8Array(await request.arrayBuffer());
-        } catch {
-          return jsonResponse({ error: { code: "invalid_body", message: "Upload body could not be read." } }, 400);
+
+        if (!["text/plain", "text/markdown"].includes(contentType)) {
+          return jsonResponse({ error: { code: "unsupported_media_type", message: "Use text/plain, text/markdown, or application/pdf when PDF ingestion is enabled." } }, 415);
         }
-        if (bytes.byteLength > 100_000) {
-          return jsonResponse({ error: { code: "body_too_large", message: "Upload exceeds the 100000-byte limit." } }, 413);
+        if (declaredBodyTooLarge(request, MAX_TEXT_UPLOAD_BYTES)) {
+          return jsonResponse({ error: { code: "body_too_large", message: "Text upload exceeds the 100000-byte limit." } }, 413);
+        }
+        const body = await readBoundedBody(request, MAX_TEXT_UPLOAD_BYTES);
+        if (!body.ok) {
+          const tooLarge = body.reason === "too_large";
+          return jsonResponse({
+            error: {
+              code: tooLarge ? "body_too_large" : "invalid_body",
+              message: tooLarge ? "Text upload exceeds the 100000-byte limit." : "Upload body could not be read."
+            }
+          }, tooLarge ? 413 : 400);
         }
         let text;
         try {
-          text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+          text = new TextDecoder("utf-8", { fatal: true }).decode(body.bytes);
         } catch {
           return jsonResponse({ error: { code: "invalid_text_encoding", message: "Upload must be valid UTF-8 text." } }, 400);
         }
         if (!text.trim()) {
           return jsonResponse({ error: { code: "empty_document", message: "Uploaded text must not be empty." } }, 400);
         }
+        if (!store) {
+          return jsonResponse({ error: { code: "storage_not_configured", message: "Configure and migrate the D1 binding before using knowledge endpoints." } }, 503);
+        }
         try {
           const document = await store.addTextDocument({ title, text, mimeType: contentType });
           return jsonResponse({ document }, 201);
         } catch (error) {
           const tooLarge = error instanceof RangeError;
-          return jsonResponse({ error: { code: tooLarge ? "document_too_large" : "document_write_failed", message: tooLarge ? "Document exceeds the supported text size." : "Document could not be indexed." } }, tooLarge ? 413 : 503);
+          return jsonResponse({
+            error: {
+              code: tooLarge ? "document_too_large" : "document_write_failed",
+              message: tooLarge ? "Document exceeds the supported text size." : "Document could not be indexed."
+            }
+          }, tooLarge ? 413 : 503);
         }
       }
+
       if (!store) return jsonResponse({ error: { code: "storage_not_configured", message: "Configure and migrate the D1 binding before using knowledge endpoints." } }, 503);
       if (url.pathname === "/v1/knowledge" && request.method === "POST") {
         const parsed = await readJsonBody(request);
@@ -149,7 +253,12 @@ async function route(request, env) {
           return jsonResponse({ document }, 201);
         } catch (error) {
           const tooLarge = error instanceof RangeError;
-          return jsonResponse({ error: { code: tooLarge ? "document_too_large" : "document_write_failed", message: tooLarge ? "Document exceeds the supported text size." : "Document could not be indexed." } }, tooLarge ? 413 : 503);
+          return jsonResponse({
+            error: {
+              code: tooLarge ? "document_too_large" : "document_write_failed",
+              message: tooLarge ? "Document exceeds the supported text size." : "Document could not be indexed."
+            }
+          }, tooLarge ? 413 : 503);
         }
       }
       if (url.pathname === "/v1/knowledge" && request.method === "GET") {

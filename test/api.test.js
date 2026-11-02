@@ -12,6 +12,7 @@ test("health endpoint reports capabilities without claiming configured services"
   assert.equal(body.capabilities.model_inference, false);
   assert.equal(body.capabilities.persistent_conversations, false);
   assert.equal(body.capabilities.explicit_memory, false);
+  assert.equal(body.capabilities.pdf_text_extraction, false);
 });
 
 test("chat endpoint remains disabled until an API secret is configured", async () => {
@@ -69,16 +70,25 @@ test("unlisted browser origins are rejected", async () => {
   assert.equal(response.status, 403);
 });
 
-test("knowledge raw upload rejects PDF and binary MIME types", async () => {
+test("knowledge upload rejects unsupported binary MIME types", async () => {
   const response = await worker.fetch(makeRequest("/v1/knowledge/upload?title=sample", {
     method: "POST",
-    headers: { authorization: "Bearer correct-token", "content-type": "application/pdf" },
-    body: "%PDF-1.7"
+    headers: { authorization: "Bearer correct-token", "content-type": "application/octet-stream" },
+    body: "binary"
   }), { API_BEARER_TOKEN: "correct-token" });
   assert.equal(response.status, 415);
   assert.equal((await response.json()).error.code, "unsupported_media_type");
 });
 
+test("PDF upload is explicitly disabled unless the runtime is opted in", async () => {
+  const response = await worker.fetch(makeRequest("/v1/knowledge/upload?title=sample", {
+    method: "POST",
+    headers: { authorization: "Bearer correct-token", "content-type": "application/pdf" },
+    body: "%PDF-1.4"
+  }), { API_BEARER_TOKEN: "correct-token" });
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error.code, "pdf_ingestion_disabled");
+});
 
 test("knowledge upload requires a title before storage access", async () => {
   const response = await worker.fetch(makeRequest("/v1/knowledge/upload", {
@@ -120,3 +130,12 @@ test("knowledge upload rejects malformed UTF-8 before checking storage", async (
   assert.equal((await response.json()).error.code, "invalid_text_encoding");
 });
 
+test("valid text uploads report missing storage explicitly", async () => {
+  const response = await worker.fetch(makeRequest("/v1/knowledge/upload?title=sample", {
+    method: "POST",
+    headers: { authorization: "Bearer correct-token", "content-type": "text/plain" },
+    body: "valid text"
+  }), { API_BEARER_TOKEN: "correct-token" });
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error.code, "storage_not_configured");
+});
