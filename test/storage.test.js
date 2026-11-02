@@ -94,3 +94,11 @@ test("document deletion is owner-scoped", async () => {
   assert.equal(await new D1Store(db, "owner-z").deleteDocument("doc-id"), true);
   assert.deepEqual(db.calls[0].values, ["owner-z", "doc-id"]);
 });
+
+test("text chunking does not split Unicode surrogate pairs", () => {
+  const chunks = splitTextIntoChunks("x".repeat(999) + "😀" + "y".repeat(20), 1000, 100);
+  const joined = chunks.join("");
+  assert.ok(chunks.every((chunk) => !/[\uD800-\uDBFF]$/.test(chunk)));
+  assert.ok(chunks.every((chunk) => !/^[\uDC00-\uDFFF]/.test(chunk)));
+  assert.ok(joined.includes("😀"));
+});

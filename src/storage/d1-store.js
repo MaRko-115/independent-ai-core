@@ -9,12 +9,13 @@ export function splitTextIntoChunks(text, chunkSize = CHUNK_SIZE, overlap = CHUN
   }
   const normalized = text.replace(/\r\n?/g, "\n").trim();
   if (normalized.length > KNOWLEDGE_MAX_DOCUMENT_CHARS) throw new RangeError("Document text exceeds 100000 characters.");
+  const characters = Array.from(normalized);
   const chunks = [];
   const step = chunkSize - overlap;
-  for (let start = 0; start < normalized.length; start += step) {
-    const chunk = normalized.slice(start, start + chunkSize).trim();
+  for (let start = 0; start < characters.length; start += step) {
+    const chunk = characters.slice(start, start + chunkSize).join("").trim();
     if (chunk) chunks.push(chunk);
-    if (start + chunkSize >= normalized.length) break;
+    if (start + chunkSize >= characters.length) break;
   }
   return chunks;
 }
