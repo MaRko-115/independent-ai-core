@@ -40,3 +40,19 @@ test("memory retrieval safely handles punctuation-only queries", async () => {
   const { rankMemoryRows } = await import("../src/core/memory-retrieval.js");
   assert.deepEqual(rankMemoryRows("؟؟؟", [{ id: "m", content: "ذكريات", tags: [] }]), []);
 });
+
+import { rankMemoryRows } from "../src/core/memory-retrieval.js";
+
+test("memory ranking returns relevant Arabic memory and ignores unrelated rows", () => {
+  const results = rankMemoryRows("إدارة الذكاء", [
+    { id: "m1", content: "أفضّل تعلم إدارة مشروع الذكاء الاصطناعي", tags: ["مشروع"], updated_at: "2026-10-01" },
+    { id: "m2", content: "أفضل وصفات الطبخ", tags: ["مطبخ"], updated_at: "2026-10-02" }
+  ]);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].id, "m1");
+  assert.ok(results[0].relevance > 0);
+});
+
+test("memory ranking safely handles empty or punctuation-only queries", () => {
+  assert.deepEqual(rankMemoryRows("؟؟؟", [{ id: "m", content: "ذكريات", tags: [] }]), []);
+});
