@@ -30,7 +30,9 @@ export class OpenAICompatibleProvider {
   constructor({ baseUrl, apiKey, model, fetchImpl = fetch, timeoutMs = 20_000, allowUnauthenticatedLocal = false }) {
     this.id = "openai-compatible";
     this.label = "OpenAI-compatible API";
-    this.capabilities = ["chat", "text"];
+    // Tool calling is part of the OpenAI-compatible request/response contract.
+    // Individual model servers may still reject it; the router can fall back.
+    this.capabilities = ["chat", "text", "tools"];
     this.baseUrl = baseUrl;
     this.apiKey = apiKey;
     this.model = model;
