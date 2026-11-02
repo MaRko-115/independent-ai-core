@@ -1,5 +1,5 @@
 import { applyCors, applySecurityHeaders, jsonResponse, readJsonBody } from "./http.js";
-import { constantTimeSecretMatches } from "./security.js";
+import { authenticateOwner, ownerMatchesStore } from "./auth.js";
 import { ModelRegistry } from "./core/model-registry.js";
 import { TaskRouter } from "./core/task-router.js";
 import { CloudflareWorkersAIProvider } from "./providers/cloudflare-ai.js";
@@ -10,13 +10,7 @@ const MAX_MESSAGE_LENGTH = 12_000;
 const MAX_TEXT_UPLOAD_BYTES = 100_000;
 const MAX_PDF_UPLOAD_BYTES = 1_000_000;
 
-async function isAuthorized(request, env) {
-  const expected = env.API_BEARER_TOKEN;
-  if (!expected) return "not_configured";
-  const authorization = request.headers.get("authorization") ?? "";
-  const supplied = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
-  return supplied && await constantTimeSecretMatches(supplied, expected) ? "authorized" : "denied";
-}
+
 
 function validateChatPayload(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return "The request body must be a JSON object.";
@@ -118,17 +112,26 @@ async function route(request, env) {
       return jsonResponse({ error: { code: "method_not_allowed", message: "Use GET, POST, or DELETE for this endpoint." } }, 405);
     }
 
-    const auth = await isAuthorized(request, env);
-    if (auth === "not_configured") {
+    const authentication = await authenticateOwner(request, env);
+    if (authentication.status === "not_configured") {
       return jsonResponse({ error: { code: "authentication_not_configured", message: "The API is not enabled until its bearer secret is configured." } }, 503);
     }
-    if (auth !== "authorized") return jsonResponse({ error: { code: "unauthorized", message: "A valid bearer token is required." } }, 401);
+    if (authentication.status === "invalid_owner_configuration") {
+      return jsonResponse({ error: { code: "owner_configuration_invalid", message: "The trusted owner identity is not configured correctly." } }, 503);
+    }
+    if (authentication.status !== "authorized") {
+      return jsonResponse({ error: { code: "unauthorized", message: "A valid bearer token is required." } }, 401);
+    }
+    const principal = authentication.principal;
 
     let store;
     try {
       store = requireStore(env);
     } catch {
       return jsonResponse({ error: { code: "storage_unavailable", message: "Persistent storage could not be initialized." } }, 503);
+    }
+    if (store && !ownerMatchesStore(principal, store)) {
+      return jsonResponse({ error: { code: "owner_store_mismatch", message: "Authenticated owner does not match the configured storage scope." } }, 503);
     }
 
     if (isKnowledgePath) {
