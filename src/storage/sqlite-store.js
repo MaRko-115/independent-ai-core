@@ -6,7 +6,7 @@ import { splitTextIntoChunks } from "./d1-store.js";
 const SCHEMA = [
   readFileSync(new URL("../../migrations/0001_memory.sql", import.meta.url), "utf8"),
   readFileSync(new URL("../../migrations/0002_security_audit.sql", import.meta.url), "utf8")
-].join("\\n");
+].join("\n");
 
 export class SQLiteStore {
   constructor(path = ":memory:", ownerId = "local-owner") {
