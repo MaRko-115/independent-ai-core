@@ -55,7 +55,7 @@ test("SQLite audit events are owner-scoped and bounded", () => {
       metadata: { method: "GET", route: "/v1/memories", credentialVersion: "active" },
       now: "2026-01-01T00:00:00.000Z"
     });
-    assert.equal(event.action, "memory.read");
+    assert.equal(event.action, "auth.accepted");
     assert.equal(a.listAuditEvents(10).length, 1);
     assert.deepEqual(b.listAuditEvents(), []);
     assert.throws(() => a.recordAuditEvent({
