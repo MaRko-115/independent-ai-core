@@ -20,7 +20,9 @@ With configured D1 and the migration applied, the service reads up to 12 recent 
 
 ## Text knowledge
 
-- `POST /v1/knowledge`: JSON `{ "title": "Document title", "text": "Plain text content" }`. Title max 200 characters; text max 100,000 characters. Text is chunked and stored; this endpoint does not accept file uploads or parse PDF.
+- `POST /v1/knowledge`: JSON `{ "title": "Document title", "text": "Plain text content" }`. Title max 200 characters; text max 100,000 characters. Text is chunked and stored.
+- `POST /v1/knowledge/upload?title=...`: raw UTF-8 text upload with `Content-Type: text/plain` or `text/markdown`; max 100,000 bytes. The title is a query parameter (1–200 characters). This endpoint rejects binary content and does not parse PDF yet.
+- PDF files, scanned documents/OCR, and arbitrary file formats are not supported yet.
 - `GET /v1/knowledge`: list documents when q is omitted.
 - `GET /v1/knowledge?q=term`: literal substring search over chunks, up to 20 results.
 - `DELETE /v1/knowledge/:id`: delete a document and its chunks (requires D1 foreign-key cascade).

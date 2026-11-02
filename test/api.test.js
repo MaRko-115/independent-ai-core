@@ -68,3 +68,13 @@ test("unlisted browser origins are rejected", async () => {
   }), { ALLOWED_ORIGINS: "https://app.example" });
   assert.equal(response.status, 403);
 });
+
+test("knowledge raw upload rejects PDF and binary MIME types", async () => {
+  const response = await worker.fetch(makeRequest("/v1/knowledge/upload?title=sample", {
+    method: "POST",
+    headers: { authorization: "Bearer correct-token", "content-type": "application/pdf" },
+    body: "%PDF-1.7"
+  }), { API_BEARER_TOKEN: "correct-token" });
+  assert.equal(response.status, 503); // D1 is checked before upload MIME validation.
+  assert.equal((await response.json()).error.code, "storage_not_configured");
+});

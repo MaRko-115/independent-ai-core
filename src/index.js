@@ -90,6 +90,45 @@ async function route(request, env) {
 
     if (isKnowledgePath) {
       if (!store) return jsonResponse({ error: { code: "storage_not_configured", message: "Configure and migrate the D1 binding before using knowledge endpoints." } }, 503);
+      if (url.pathname === "/v1/knowledge/upload" && request.method === "POST") {
+        const contentType = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+        if (!["text/plain", "text/markdown"].includes(contentType)) {
+          return jsonResponse({ error: { code: "unsupported_media_type", message: "Only text/plain and text/markdown uploads are supported currently." } }, 415);
+        }
+        const title = url.searchParams.get("title") ?? "";
+        if (!title.trim() || title.length > 200) {
+          return jsonResponse({ error: { code: "invalid_document_title", message: "Provide title in the query string (up to 200 characters)." } }, 400);
+        }
+        const declaredLength = Number(request.headers.get("content-length") ?? 0);
+        if (declaredLength > 100_000) {
+          return jsonResponse({ error: { code: "body_too_large", message: "Upload exceeds the 100000-byte limit." } }, 413);
+        }
+        let bytes;
+        try {
+          bytes = new Uint8Array(await request.arrayBuffer());
+        } catch {
+          return jsonResponse({ error: { code: "invalid_body", message: "Upload body could not be read." } }, 400);
+        }
+        if (bytes.byteLength > 100_000) {
+          return jsonResponse({ error: { code: "body_too_large", message: "Upload exceeds the 100000-byte limit." } }, 413);
+        }
+        let text;
+        try {
+          text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+        } catch {
+          return jsonResponse({ error: { code: "invalid_text_encoding", message: "Upload must be valid UTF-8 text." } }, 400);
+        }
+        if (!text.trim()) {
+          return jsonResponse({ error: { code: "empty_document", message: "Uploaded text must not be empty." } }, 400);
+        }
+        try {
+          const document = await store.addTextDocument({ title, text, mimeType: contentType });
+          return jsonResponse({ document }, 201);
+        } catch (error) {
+          const tooLarge = error instanceof RangeError;
+          return jsonResponse({ error: { code: tooLarge ? "document_too_large" : "document_write_failed", message: tooLarge ? "Document exceeds the supported text size." : "Document could not be indexed." } }, tooLarge ? 413 : 503);
+        }
+      }
       if (url.pathname === "/v1/knowledge" && request.method === "POST") {
         const parsed = await readJsonBody(request);
         if (!parsed.ok) return parsed.response;
