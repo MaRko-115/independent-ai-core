@@ -55,6 +55,42 @@ test("protected API methods map to distinct read and write scopes", () => {
   assert.equal(requiredScopeForRequest("/healthz", "GET"), null);
 });
 
+test("previous bearer credential is accepted only during a bounded rotation window", async () => {
+  const now = Date.parse("2026-11-02T10:00:00.000Z");
+  const env = {
+    API_BEARER_TOKEN: "new-active-secret",
+    API_BEARER_TOKEN_PREVIOUS: "old-previous-secret",
+    API_BEARER_TOKEN_PREVIOUS_UNTIL: "2026-11-02T11:00:00.000Z",
+    OWNER_SCOPE_ID: "rotation-owner"
+  };
+  const previous = await authenticateOwner(request("Bearer old-previous-secret"), env, now);
+  assert.equal(previous.status, "authorized");
+  assert.equal(previous.credentialVersion, "previous");
+
+  const active = await authenticateOwner(request("Bearer new-active-secret"), env, now);
+  assert.equal(active.status, "authorized");
+  assert.equal(active.credentialVersion, "active");
+
+  const expired = await authenticateOwner(request("Bearer old-previous-secret"), {
+    ...env, API_BEARER_TOKEN_PREVIOUS_UNTIL: "2026-11-02T09:59:59.000Z"
+  }, now);
+  assert.equal(expired.status, "denied");
+
+  const excessiveGrace = await authenticateOwner(request("Bearer old-previous-secret"), {
+    ...env, API_BEARER_TOKEN_PREVIOUS_UNTIL: "2026-11-04T10:00:00.000Z"
+  }, now);
+  assert.equal(excessiveGrace.status, "denied");
+});
+
+test("malformed previous-token expiry never enables the previous credential", async () => {
+  const result = await authenticateOwner(request("Bearer old-secret"), {
+    API_BEARER_TOKEN: "new-secret",
+    API_BEARER_TOKEN_PREVIOUS: "old-secret",
+    API_BEARER_TOKEN_PREVIOUS_UNTIL: "not-a-date"
+  }, Date.parse("2026-11-02T10:00:00.000Z"));
+  assert.equal(result.status, "denied");
+});
+
 test("missing or malformed trusted owner configuration fails closed", async () => {
   assert.equal((await authenticateOwner(request("Bearer x"), {})).status, "not_configured");
   assert.equal((await authenticateOwner(request("Bearer x"), {
