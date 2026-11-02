@@ -10,7 +10,7 @@ When D1 or local SQLite is configured and the migration is applied, chat stores 
 - GET /v1/memories?q=... performs case-insensitive literal substring matching.
 - DELETE /v1/memories/:id deletes only within the configured owner scope.
 
-Memory extraction is not automatic. There is no embedding or semantic retrieval.
+Memory extraction is not automatic. There are no embeddings or vector index.
 
 ## Text knowledge endpoints
 
@@ -18,7 +18,7 @@ Memory extraction is not automatic. There is no embedding or semantic retrieval.
 - GET /v1/knowledge lists documents when no q parameter is provided; with q it searches chunk text using literal substring matching.
 - DELETE /v1/knowledge/:id removes the document and its chunks through the composite owner/document foreign key.
 
-These endpoints do not upload or parse PDF, DOCX, images, or other files. PDF ingestion, OCR, semantic/vector search, ranking, and citations are future work.
+Text knowledge search now uses bounded in-process BM25-style relevance ranking with Arabic normalization (alef/ya variants, diacritics) and title weighting. It is lexical ranking, not embedding-based semantic search; embeddings, OCR, and image understanding remain future work. Retrieved passages are added to the next chat request as untrusted reference context and are not treated as instructions.
 
 ## Apply and operate safely
 
