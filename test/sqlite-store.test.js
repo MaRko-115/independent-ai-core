@@ -42,3 +42,28 @@ test("SQLite validates memory and text documents", () => {
     assert.throws(() => store.addTextDocument({ title: "Blank", text: " " }), /non-empty/);
   } finally { store.close(); }
 });
+
+test("SQLite audit events are owner-scoped and bounded", () => {
+  const a = new SQLiteStore(":memory:", "audit-owner-a");
+  const b = new SQLiteStore(":memory:", "audit-owner-b");
+  try {
+    const event = a.recordAuditEvent({
+      actorId: "owner",
+      action: "memory.read",
+      resource: "memories",
+      outcome: "accepted",
+      metadata: { requestId: "req-1" },
+      now: "2026-01-01T00:00:00.000Z"
+    });
+    assert.equal(event.action, "memory.read");
+    assert.equal(a.listAuditEvents(10).length, 1);
+    assert.deepEqual(b.listAuditEvents(), []);
+    assert.throws(() => a.recordAuditEvent({
+      action: "bad", resource: "memories", outcome: "unknown"
+    }), /Invalid audit event/);
+    assert.throws(() => a.recordAuditEvent({
+      action: "large", resource: "memories", outcome: "error",
+      metadata: { value: "x".repeat(2100) }
+    }), /too large/);
+  } finally { a.close(); b.close(); }
+});
