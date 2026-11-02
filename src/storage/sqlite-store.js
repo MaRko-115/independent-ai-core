@@ -3,7 +3,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { splitTextIntoChunks } from "./d1-store.js";
 
-const SCHEMA = readFileSync(new URL("../../migrations/0001_memory.sql", import.meta.url), "utf8");
+const SCHEMA = [
+  readFileSync(new URL("../../migrations/0001_memory.sql", import.meta.url), "utf8"),
+  readFileSync(new URL("../../migrations/0002_security_audit.sql", import.meta.url), "utf8")
+].join("\\n");
 
 export class SQLiteStore {
   constructor(path = ":memory:", ownerId = "local-owner") {
@@ -15,6 +18,31 @@ export class SQLiteStore {
     this.db.exec(SCHEMA);
   }
   close() { this.db.close(); }
+
+  recordAuditEvent({ actorId = "unknown", action, resource, outcome, metadata = {}, now = new Date().toISOString() }) {
+    if (typeof actorId !== "string" || !actorId.trim() || actorId.length > 128 ||
+        typeof action !== "string" || !action.trim() || action.length > 100 ||
+        typeof resource !== "string" || !resource.trim() || resource.length > 200 ||
+        !["accepted", "denied", "error"].includes(outcome) ||
+        !metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
+      throw new TypeError("Invalid audit event.");
+    }
+    const metadataJson = JSON.stringify(metadata);
+    if (metadataJson.length > 2000) throw new RangeError("Audit metadata is too large.");
+    const id = randomUUID();
+    this.db.prepare("INSERT INTO security_audit_events (id, owner_id, actor_id, action, resource, outcome, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, this.ownerId, actorId.trim(), action, resource, outcome, metadataJson, now);
+    return { id, actor_id: actorId.trim(), action, resource, outcome, metadata, created_at: now };
+  }
+
+  listAuditEvents(limit = 50) {
+    const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 100);
+    return this.db.prepare("SELECT id, actor_id, action, resource, outcome, metadata_json, created_at FROM security_audit_events WHERE owner_id = ? ORDER BY created_at DESC, id DESC LIMIT ?")
+      .all(this.ownerId, safeLimit).map((row) => ({
+        id: row.id, actor_id: row.actor_id, action: row.action, resource: row.resource,
+        outcome: row.outcome, metadata: JSON.parse(row.metadata_json || "{}"), created_at: row.created_at
+      }));
+  }
 
   listMessages(conversationId, limit = 12) {
     const safeLimit = Math.min(Math.max(Number(limit) || 12, 1), 20);
