@@ -1,5 +1,5 @@
 import { applyCors, applySecurityHeaders, jsonResponse, readJsonBody } from "./http.js";
-import { authenticateOwner, ownerMatchesStore } from "./auth.js";
+import { authenticateOwner, hasOwnerScope, ownerMatchesStore, requiredScopeForRequest } from "./auth.js";
 import { ModelRegistry } from "./core/model-registry.js";
 import { TaskRouter } from "./core/task-router.js";
 import { CloudflareWorkersAIProvider } from "./providers/cloudflare-ai.js";
@@ -123,6 +123,10 @@ async function route(request, env) {
       return jsonResponse({ error: { code: "unauthorized", message: "A valid bearer token is required." } }, 401);
     }
     const principal = authentication.principal;
+    const requiredScope = requiredScopeForRequest(url.pathname, request.method);
+    if (!hasOwnerScope(principal, requiredScope)) {
+      return jsonResponse({ error: { code: "insufficient_scope", message: "The authenticated owner does not have permission for this operation." } }, 403);
+    }
 
     let store;
     try {
