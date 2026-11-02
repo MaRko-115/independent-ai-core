@@ -87,7 +87,7 @@ export class EvidenceVault {
     this.maxEntries = maxEntries;
     this.maxTotalBytes = maxTotalBytes;
     this.db = new DatabaseSync(path);
-    this.db.exec(\`
+    this.db.exec(`
       CREATE TABLE IF NOT EXISTS evidence_artifacts (
         id TEXT PRIMARY KEY,
         owner_id TEXT NOT NULL,
@@ -119,7 +119,7 @@ export class EvidenceVault {
         ON evidence_analysis_reports (owner_id, created_at DESC, id DESC);
       CREATE INDEX IF NOT EXISTS idx_evidence_reports_source
         ON evidence_analysis_reports (owner_id, evidence_id);
-    \`);
+    `);
   }
 
   close() {
