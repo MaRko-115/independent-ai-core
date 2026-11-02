@@ -1,4 +1,5 @@
-import { applyCors, jsonResponse, readJsonBody } from "./http.js";
+import { applyCors, applySecurityHeaders, jsonResponse, readJsonBody } from "./http.js";
+import { constantTimeSecretMatches } from "./security.js";
 import { ModelRegistry } from "./core/model-registry.js";
 import { TaskRouter } from "./core/task-router.js";
 import { CloudflareWorkersAIProvider } from "./providers/cloudflare-ai.js";
@@ -9,12 +10,12 @@ const MAX_MESSAGE_LENGTH = 12_000;
 const MAX_TEXT_UPLOAD_BYTES = 100_000;
 const MAX_PDF_UPLOAD_BYTES = 1_000_000;
 
-function isAuthorized(request, env) {
+async function isAuthorized(request, env) {
   const expected = env.API_BEARER_TOKEN;
   if (!expected) return "not_configured";
   const authorization = request.headers.get("authorization") ?? "";
   const supplied = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
-  return supplied && supplied === expected ? "authorized" : "denied";
+  return supplied && await constantTimeSecretMatches(supplied, expected) ? "authorized" : "denied";
 }
 
 function validateChatPayload(value) {
@@ -117,7 +118,7 @@ async function route(request, env) {
       return jsonResponse({ error: { code: "method_not_allowed", message: "Use GET, POST, or DELETE for this endpoint." } }, 405);
     }
 
-    const auth = isAuthorized(request, env);
+    const auth = await isAuthorized(request, env);
     if (auth === "not_configured") {
       return jsonResponse({ error: { code: "authentication_not_configured", message: "The API is not enabled until its bearer secret is configured." } }, 503);
     }
@@ -378,9 +379,9 @@ async function route(request, env) {
 export default {
   async fetch(request, env = {}) {
     try {
-      return applyCors(request, await route(request, env), env);
+      return applySecurityHeaders(applyCors(request, await route(request, env), env), request);
     } catch {
-      return applyCors(request, jsonResponse({ error: { code: "internal_error", message: "An unexpected server error occurred." } }, 500), env);
+      return applySecurityHeaders(applyCors(request, jsonResponse({ error: { code: "internal_error", message: "An unexpected server error occurred." } }, 500), env), request);
     }
   }
 };
