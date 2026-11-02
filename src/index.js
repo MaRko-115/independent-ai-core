@@ -4,7 +4,7 @@ import { createRateLimiter } from "./security.js";
 import { authenticateOwner, hasOwnerScope, ownerMatchesStore, requiredScopeForRequest } from "./auth.js";
 import { ModelRegistry } from "./core/model-registry.js";
 import { TaskRouter } from "./core/task-router.js";
-import { ToolRegistry, MAX_TOOL_ROUNDS } from "./core/tool-registry.js";
+import { runAgent } from "./core/agent-runner.js";
 import { CloudflareWorkersAIProvider } from "./providers/cloudflare-ai.js";
 import { OpenAICompatibleProvider } from "./providers/openai-compatible.js";
 import { LocalOpenAICompatibleProvider } from "./providers/local-openai-compatible.js";
@@ -49,35 +49,6 @@ function createRouter(env = {}) {
 
 function requireStore(env) {
   return createStore(env);
-}
-
-async function runAgent(router, messages, store, preferredProvider) {
-  const tools = new ToolRegistry(store);
-  const workingMessages = [...messages];
-  for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
-    const result = await router.run({
-      task: "chat",
-      messages: workingMessages,
-      preferredProvider,
-      tools: tools.definitions()
-    });
-    if (!Array.isArray(result.tool_calls) || result.tool_calls.length === 0) return result;
-    workingMessages.push({
-      role: "assistant",
-      content: result.text || null,
-      tool_calls: result.tool_calls
-    });
-    for (const call of result.tool_calls.slice(0, 4)) {
-      const output = await tools.execute(call.function?.name, call.function?.arguments ?? "{}");
-      workingMessages.push({
-        role: "tool",
-        tool_call_id: call.id || crypto.randomUUID(),
-        content: JSON.stringify(output).slice(0, 8_000)
-      });
-    }
-  }
-  // One final response without tools prevents an unbounded tool-call loop.
-  return router.run({ task: "chat", messages: workingMessages, preferredProvider });
 }
 
 async function readBoundedBody(request, maxBytes) {
