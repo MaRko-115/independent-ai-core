@@ -1,5 +1,6 @@
 import { validateAuditEvent } from "../audit.js";
 import { rankKnowledgeChunks } from "../core/retrieval.js";
+import { rankMemoryRows } from "../core/memory-retrieval.js";
 
 export const KNOWLEDGE_MAX_DOCUMENT_CHARS = 100_000;
 const CHUNK_SIZE = 1_500;
@@ -69,11 +70,12 @@ export class D1Store {
   }
 
   async searchMemories(query, limit = 10) {
-    const term = query.trim().slice(0, 200);
+    const term = String(query ?? "").trim().slice(0, 200);
     if (term.length < 2) return [];
     const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 20);
-    const result = await this.db.prepare("SELECT id, content, tags_json, created_at, updated_at FROM memories WHERE owner_id = ? AND instr(lower(content), lower(?)) > 0 ORDER BY updated_at DESC LIMIT ?").bind(this.ownerId, term, safeLimit).all();
-    return (result.results ?? []).map((row) => ({ id: row.id, content: row.content, tags: JSON.parse(row.tags_json || "[]"), created_at: row.created_at, updated_at: row.updated_at }));
+    const result = await this.db.prepare("SELECT id, content, tags_json, created_at, updated_at FROM memories WHERE owner_id = ? ORDER BY updated_at DESC LIMIT 1000").bind(this.ownerId).all();
+    const rows = (result.results ?? []).map((row) => ({ ...row, tags: JSON.parse(row.tags_json || "[]") }));
+    return rankMemoryRows(term, rows, safeLimit);
   }
 
   async deleteMemory(memoryId) {
