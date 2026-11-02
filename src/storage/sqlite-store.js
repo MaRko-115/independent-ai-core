@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { splitTextIntoChunks } from "./d1-store.js";
+import { validateAuditEvent } from "../audit.js";
 
 const SCHEMA = [
   readFileSync(new URL("../../migrations/0001_memory.sql", import.meta.url), "utf8"),
@@ -19,20 +20,12 @@ export class SQLiteStore {
   }
   close() { this.db.close(); }
 
-  recordAuditEvent({ actorId = "unknown", action, resource, outcome, metadata = {}, now = new Date().toISOString() }) {
-    if (typeof actorId !== "string" || !actorId.trim() || actorId.length > 128 ||
-        typeof action !== "string" || !action.trim() || action.length > 100 ||
-        typeof resource !== "string" || !resource.trim() || resource.length > 200 ||
-        !["accepted", "denied", "error"].includes(outcome) ||
-        !metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
-      throw new TypeError("Invalid audit event.");
-    }
-    const metadataJson = JSON.stringify(metadata);
-    if (metadataJson.length > 2000) throw new RangeError("Audit metadata is too large.");
+  recordAuditEvent(input) {
+    const event = validateAuditEvent(input);
     const id = randomUUID();
     this.db.prepare("INSERT INTO security_audit_events (id, owner_id, actor_id, action, resource, outcome, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(id, this.ownerId, actorId.trim(), action, resource, outcome, metadataJson, now);
-    return { id, actor_id: actorId.trim(), action, resource, outcome, metadata, created_at: now };
+      .run(id, this.ownerId, event.actorId, event.action, event.resource, event.outcome, JSON.stringify(event.metadata), event.now);
+    return { id, actor_id: event.actorId, action: event.action, resource: event.resource, outcome: event.outcome, metadata: event.metadata, created_at: event.now };
   }
 
   listAuditEvents(limit = 50) {
