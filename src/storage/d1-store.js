@@ -1,3 +1,5 @@
+import { validateAuditEvent } from "../audit.js";
+
 export const KNOWLEDGE_MAX_DOCUMENT_CHARS = 100_000;
 const CHUNK_SIZE = 1_500;
 const CHUNK_OVERLAP = 150;
@@ -26,6 +28,15 @@ export class D1Store {
     if (typeof ownerId !== "string" || !ownerId.trim() || ownerId.length > 128) throw new TypeError("Invalid owner scope");
     this.db = db;
     this.ownerId = ownerId;
+  }
+
+  async recordAuditEvent(input) {
+    const event = validateAuditEvent(input);
+    const id = crypto.randomUUID();
+    await this.db.prepare(
+      "INSERT INTO security_audit_events (id, owner_id, actor_id, action, resource, outcome, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    ).bind(id, this.ownerId, event.actorId, event.action, event.resource, event.outcome, JSON.stringify(event.metadata), event.now).run();
+    return { id, actor_id: event.actorId, action: event.action, resource: event.resource, outcome: event.outcome, metadata: event.metadata, created_at: event.now };
   }
 
   async listMessages(conversationId, limit = 12) {
