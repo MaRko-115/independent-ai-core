@@ -1,6 +1,6 @@
 # Project Labyrinth — Defensive Deception and Evidence Lifecycle
 
-Status: design specification only. No honeypot, public listener, artifact quarantine service, or attacker interaction is implemented by this document.
+Status: design specification with a first local storage component. No honeypot, public listener, network collector, artifact analyzer, or attacker interaction is implemented.
 
 ## Objective
 
@@ -67,8 +67,8 @@ Prefer promoting normalized indicators, signatures, and tests rather than retain
 ## Proposed local-first implementation sequence
 
 1. **Evidence schema and policy** — define event types, safe metadata allowlist, retention limits, and owner-scoped queries.
-2. **Offline evidence intake** — accept test fixtures only; hash and validate them; never execute them.
-3. **Quarantine storage** — add bounded storage outside the application database, with explicit retention and deletion.
+2. **Offline evidence intake** — accept test fixtures only; hash and validate them; never execute them. A local `EvidenceVault` now stores bounded byte arrays, fixed classification labels, source asset IDs, timestamps, and SHA-256 digests.
+3. **Quarantine storage** — an initial SQLite-backed `EvidenceVault` now uses a separate database path, owner-scoped reads/deletes, per-item and per-owner quotas, and inert byte storage. Retention scheduling and secure erase policy remain future work.
 4. **Analysis reports** — produce structured, provenance-linked findings without executing evidence.
 5. **Regression promotion** — convert reviewed findings into defensive tests and detection rules.
 6. **Deception lab** — only after isolation tests pass, deploy synthetic services in a separate network/VM.
@@ -81,12 +81,12 @@ Prefer promoting normalized indicators, signatures, and tests rather than retain
 - Oversized, malformed, nested, or suspicious artifacts are rejected or retained inertly within configured limits.
 - No intake or analysis path executes a submitted file or follows a submitted URL.
 - An analysis process has no route to loopback, private networks, metadata endpoints, or core services.
-- Evidence from one owner scope cannot be listed, read, or deleted by another scope.
+- Evidence from one owner scope cannot be listed, read, or deleted by another scope. Initial automated tests cover this property for the local vault.
 - A promoted detection rule is traceable to evidence, reviewer, test, and approval.
 - Deletion removes quarantined bytes and their derived working copies according to the retention policy, while retaining only the minimum non-sensitive audit record required.
 
 ## Current implementation status
 
-The repository currently has a local SQLite runtime, a shared bearer-token gate, a process-local rate limiter, and a SQLite audit table. The audit table is not yet wired to API events. There is no deception network, evidence quarantine, artifact analyzer, semantic threat classifier, or automated promotion workflow.
+The repository has a local SQLite runtime, a shared bearer-token gate, a process-local rate limiter, and a SQLite audit table. The audit table is not yet wired to API events. A separate local `EvidenceVault` module now stores bounded, inert byte samples with SHA-256 fingerprints, fixed metadata fields, owner-scoped access, and quotas. It is not connected to HTTP routes or any public listener. There is no deception network, automated collector, artifact analyzer, semantic threat classifier, retention scheduler, or promotion workflow. CI must still confirm the new code and tests.
 
 This document is a design boundary, not evidence that any of those future controls are already deployed.
