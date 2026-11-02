@@ -89,7 +89,8 @@ async function route(request, env) {
     }
 
     if (isKnowledgePath) {
-      if (!store) return jsonResponse({ error: { code: "storage_not_configured", message: "Configure and migrate the D1 binding before using knowledge endpoints." } }, 503);
+      // Validate upload metadata before checking storage so unsupported files get
+      // a deterministic 415 response even when D1 has not been configured.
       if (url.pathname === "/v1/knowledge/upload" && request.method === "POST") {
         const contentType = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
         if (!["text/plain", "text/markdown"].includes(contentType)) {
@@ -99,6 +100,9 @@ async function route(request, env) {
         if (!title.trim() || title.length > 200) {
           return jsonResponse({ error: { code: "invalid_document_title", message: "Provide title in the query string (up to 200 characters)." } }, 400);
         }
+      }
+      if (!store) return jsonResponse({ error: { code: "storage_not_configured", message: "Configure and migrate the D1 binding before using knowledge endpoints." } }, 503);
+      if (url.pathname === "/v1/knowledge/upload" && request.method === "POST") {
         const declaredLength = Number(request.headers.get("content-length") ?? 0);
         if (declaredLength > 100_000) {
           return jsonResponse({ error: { code: "body_too_large", message: "Upload exceeds the 100000-byte limit." } }, 413);

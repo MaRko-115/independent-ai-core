@@ -75,6 +75,17 @@ test("knowledge raw upload rejects PDF and binary MIME types", async () => {
     headers: { authorization: "Bearer correct-token", "content-type": "application/pdf" },
     body: "%PDF-1.7"
   }), { API_BEARER_TOKEN: "correct-token" });
-  assert.equal(response.status, 503); // D1 is checked before upload MIME validation.
-  assert.equal((await response.json()).error.code, "storage_not_configured");
+  assert.equal(response.status, 415);
+  assert.equal((await response.json()).error.code, "unsupported_media_type");
+});
+
+
+test("knowledge upload requires a title before storage access", async () => {
+  const response = await worker.fetch(makeRequest("/v1/knowledge/upload", {
+    method: "POST",
+    headers: { authorization: "Bearer correct-token", "content-type": "text/plain" },
+    body: "sample text"
+  }), { API_BEARER_TOKEN: "correct-token" });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error.code, "invalid_document_title");
 });
