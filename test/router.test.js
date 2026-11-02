@@ -121,7 +121,7 @@ test("OpenAI-compatible adapter preserves bounded function calls", async () => {
       assert.equal(body.tools[0].function.name, "search_knowledge");
       return new Response(JSON.stringify({
         choices: [{ message: { content: null, tool_calls: [
-          { id: "call-1", type: "function", function: { name: "search_knowledge", arguments: "{\\"query\\":\\"project\\"}" } }
+          { id: "call-1", type: "function", function: { name: "search_knowledge", arguments: JSON.stringify({ query: "project" }) } }
         ] } }]
       }), { status: 200 });
     }
