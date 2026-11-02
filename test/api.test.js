@@ -83,6 +83,11 @@ test("memory API works with injected local SQLite storage", async () => {
     const capabilities = (await health.json()).capabilities;
     assert.equal(capabilities.persistent_conversations, true);
     assert.equal(capabilities.explicit_memory, true);
+    const audit = store.listAuditEvents(10);
+    assert.equal(audit.length, 2);
+    assert.ok(audit.every((event) => event.action === "auth.accepted"));
+    assert.ok(audit.every((event) => event.metadata.credentialVersion === "active"));
+    assert.ok(audit.every((event) => !Object.hasOwn(event.metadata, "authorization")));
   } finally { store.close(); }
 });
 
@@ -98,6 +103,22 @@ test("protected routes fail closed when authenticated owner and storage scope di
     });
     assert.equal(response.status, 503);
     assert.equal((await response.json()).error.code, "owner_store_mismatch");
+  } finally { store.close(); }
+});
+
+test("invalid bearer attempts are audited without recording the supplied token", async () => {
+  const store = new SQLiteStore(":memory:", "audit-api-owner");
+  try {
+    const response = await worker.fetch(makeRequest("/v1/memories", {
+      headers: { authorization: "Bearer do-not-store-this-secret" }
+    }), { API_BEARER_TOKEN: "expected-secret", STORE: store });
+    assert.equal(response.status, 401);
+    const [event] = store.listAuditEvents(10);
+    assert.equal(event.action, "auth.denied");
+    assert.equal(event.outcome, "denied");
+    assert.equal(event.actor_id, "anonymous");
+    assert.equal(event.metadata.reasonCode, "invalid_bearer");
+    assert.equal(JSON.stringify(event).includes("do-not-store-this-secret"), false);
   } finally { store.close(); }
 });
 
