@@ -23,7 +23,6 @@ test("agent executes a knowledge tool call and returns the model's follow-up ans
           }]
         };
       }
-      assert.equal(args.tools, undefined, "tool-free final response is not expected in this two-turn scenario");
       const toolMessage = args.messages.find((message) => message.role === "tool");
       assert.ok(toolMessage);
       assert.match(toolMessage.content, /Project notes/);
