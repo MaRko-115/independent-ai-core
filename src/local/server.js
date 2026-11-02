@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { createRateLimiter } from "../security.js";
 import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { Readable, Writable } from "node:stream";
@@ -22,7 +23,20 @@ const env = {
 const port = Number(process.env.PORT ?? 8787);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PORT must be a valid TCP port.");
 
-const server = createServer(async (incoming, outgoing) => {
+const rateLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 120, maxEntries: 2048 });
+const server = createServer({ maxHeaderSize: 16 * 1024 }, async (incoming, outgoing) => {
+  const clientKey = incoming.socket.remoteAddress ?? "local";
+  const rate = rateLimiter.check(clientKey);
+  if (!rate.allowed) {
+    outgoing.writeHead(429, {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "retry-after": String(rate.retryAfterSeconds),
+      "x-content-type-options": "nosniff"
+    });
+    outgoing.end(JSON.stringify({ error: { code: "rate_limited", message: "Too many requests. Please wait before retrying." } }));
+    return;
+  }
   try {
     const headers = new Headers();
     for (const [name, value] of Object.entries(incoming.headers)) {
@@ -44,6 +58,11 @@ const server = createServer(async (incoming, outgoing) => {
     if (process.env.NODE_ENV !== "production") console.error(error);
   }
 });
+server.requestTimeout = 30_000;
+server.headersTimeout = 10_000;
+server.keepAliveTimeout = 5_000;
+server.maxRequestsPerSocket = 100;
+
 server.listen(port, "127.0.0.1", () => {
   console.log(`Independent AI Core local API listening at http://127.0.0.1:${port}`);
   console.log(`SQLite database: ${dbPath}`);
