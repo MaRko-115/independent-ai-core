@@ -43,6 +43,8 @@ const server = createServer({ maxHeaderSize: 16 * 1024 }, async (incoming, outgo
       if (Array.isArray(value)) value.forEach((item) => headers.append(name, item));
       else if (value !== undefined) headers.set(name, value);
     }
+    // Set after copying client headers so callers cannot spoof the local peer address.
+    headers.set("x-local-client-address", clientKey);
     const hasBody = !["GET", "HEAD"].includes(incoming.method ?? "GET");
     const request = new Request(`http://127.0.0.1:${port}${incoming.url ?? "/"}`, {
       method: incoming.method, headers,
