@@ -12,7 +12,7 @@
 
 ## Before production
 
-Add user-level authentication, authorization scopes, rate limiting, abuse controls, secret rotation, data-retention rules, privacy review, structured redacted logs, and security tests. A single shared bearer token is only a temporary bootstrap gate, not a multi-user identity system.
+Current identity model: one configured owner authenticated by API_BEARER_TOKEN. After exact bearer verification, the server derives an immutable owner principal from trusted OWNER_SCOPE_ID configuration (or the configured storage adapter's ownerId for local injection). Request headers and JSON fields cannot choose owner identity or role. Protected routes fail closed if the authenticated owner does not match the storage adapter's owner scope. The principal exposes a fixed owner role and explicit scopes; this is a single-owner authorization boundary, not multi-user accounts, per-device credentials, delegated access, or token rotation. Never treat OWNER_SCOPE_ID as a secret or as proof of identity. Keep API_BEARER_TOKEN in the platform secret store. Multi-user identity, credential rotation/revocation, and per-token scopes remain future work.
 
 
 ## Local runtime hardening
