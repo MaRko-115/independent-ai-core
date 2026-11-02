@@ -41,6 +41,50 @@ test("router uses preferred provider first", async () => {
   assert.equal(result.routing.fallback_used, false);
 });
 
+
+test("router prioritizes tool-capable providers and withholds tool schemas from plain providers", async () => {
+  const registry = new ModelRegistry();
+  const calls = [];
+  registry.register(provider("plain-chat", async (args) => {
+    calls.push({ provider: "plain-chat", tools: args.tools });
+    return { text: "plain fallback" };
+  }, ["chat"]));
+  registry.register(provider("function-caller", async (args) => {
+    calls.push({ provider: "function-caller", tools: args.tools });
+    return { text: "tool-capable answer" };
+  }, ["chat", "tools"]));
+
+  const result = await new TaskRouter(registry).run({
+    messages: [],
+    tools: [{ type: "function", function: { name: "search_knowledge" } }]
+  });
+  assert.equal(result.text, "tool-capable answer");
+  assert.deepEqual(calls, [{
+    provider: "function-caller",
+    tools: [{ type: "function", function: { name: "search_knowledge" } }]
+  }]);
+});
+
+test("router strips tools before falling back to a provider without tool support", async () => {
+  const registry = new ModelRegistry();
+  const calls = [];
+  registry.register(provider("function-caller", async () => {
+    throw new ProviderError("tools unsupported by this model", { provider: "function-caller", retryable: true });
+  }, ["chat", "tools"]));
+  registry.register(provider("plain-chat", async (args) => {
+    calls.push(args.tools);
+    return { text: "fallback answer" };
+  }, ["chat"]));
+
+  const result = await new TaskRouter(registry).run({
+    messages: [],
+    tools: [{ type: "function", function: { name: "search_knowledge" } }]
+  });
+  assert.equal(result.text, "fallback answer");
+  assert.deepEqual(calls, [undefined]);
+  assert.equal(result.routing.fallback_used, true);
+});
+
 test("router falls back after a retryable provider failure", async () => {
   const registry = new ModelRegistry();
   registry.register(provider("down", async () => {
