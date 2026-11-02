@@ -13,14 +13,14 @@ export class TaskRouter {
     this.registry = registry;
   }
 
-  async run({ task = "chat", messages, preferredProvider, temperature }) {
+  async run({ task = "chat", messages, preferredProvider, temperature, tools }) {
     const candidates = this.registry.candidates({ task, preferredProvider });
     if (candidates.length === 0) throw new NoProviderAvailableError();
 
     const failures = [];
     for (const provider of candidates) {
       try {
-        const result = await provider.generate({ messages, temperature, task });
+        const result = await provider.generate({ messages, temperature, task, tools });
         return {
           ...result,
           routing: {
