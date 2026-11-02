@@ -122,6 +122,25 @@ test("invalid bearer attempts are audited without recording the supplied token",
   } finally { store.close(); }
 });
 
+test("failed bearer authentication is throttled per trusted client address", async () => {
+  const store = new SQLiteStore(":memory:", "rate-limit-owner");
+  try {
+    const send = () => worker.fetch(makeRequest("/v1/memories", {
+      headers: {
+        authorization: "Bearer wrong",
+        "cf-connecting-ip": "198.51.100.240"
+      }
+    }), { API_BEARER_TOKEN: "expected-secret", STORE: store });
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      assert.equal((await send()).status, 401);
+    }
+    const blocked = await send();
+    assert.equal(blocked.status, 429);
+    assert.ok(Number(blocked.headers.get("retry-after")) >= 1);
+    assert.equal(store.listAuditEvents(100).length, 10);
+  } finally { store.close(); }
+});
+
 test("unknown paths return a structured 404", async () => {
   const response = await worker.fetch(makeRequest("/missing"), {});
   assert.equal(response.status, 404);
