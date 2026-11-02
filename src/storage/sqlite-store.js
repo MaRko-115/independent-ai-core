@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { splitTextIntoChunks } from "./d1-store.js";
 import { validateAuditEvent } from "../audit.js";
 import { rankKnowledgeChunks } from "../core/retrieval.js";
+import { rankMemoryRows } from "../core/memory-retrieval.js";
 
 const SCHEMA = [
   readFileSync(new URL("../../migrations/0001_memory.sql", import.meta.url), "utf8"),
@@ -71,14 +72,12 @@ export class SQLiteStore {
   }
 
   searchMemories(query, limit = 10) {
-    const term = query.trim().slice(0, 200);
+    const term = String(query ?? "").trim().slice(0, 200);
     if (term.length < 2) return [];
     const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 20);
-    return this.db.prepare("SELECT id, content, tags_json, created_at, updated_at FROM memories WHERE owner_id = ? AND instr(lower(content), lower(?)) > 0 ORDER BY updated_at DESC LIMIT ?")
-      .all(this.ownerId, term, safeLimit).map((row) => ({
-        id: row.id, content: row.content, tags: JSON.parse(row.tags_json || "[]"),
-        created_at: row.created_at, updated_at: row.updated_at
-      }));
+    const rows = this.db.prepare("SELECT id, content, tags_json, created_at, updated_at FROM memories WHERE owner_id = ? ORDER BY updated_at DESC LIMIT 1000")
+      .all(this.ownerId).map((row) => ({ ...row, tags: JSON.parse(row.tags_json || "[]") }));
+    return rankMemoryRows(term, rows, safeLimit);
   }
 
   deleteMemory(id) {
