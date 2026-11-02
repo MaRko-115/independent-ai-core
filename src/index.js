@@ -3,7 +3,7 @@ import { ModelRegistry } from "./core/model-registry.js";
 import { TaskRouter } from "./core/task-router.js";
 import { CloudflareWorkersAIProvider } from "./providers/cloudflare-ai.js";
 import { OpenAICompatibleProvider } from "./providers/openai-compatible.js";
-import { D1Store } from "./storage/d1-store.js";
+import { createStore } from "./storage/factory.js";
 
 const MAX_MESSAGE_LENGTH = 12_000;
 const MAX_TEXT_UPLOAD_BYTES = 100_000;
@@ -38,8 +38,7 @@ function createRouter(env = {}) {
 }
 
 function requireStore(env) {
-  if (!env.DB) return null;
-  return new D1Store(env.DB, env.OWNER_SCOPE_ID ?? "single-owner");
+  return createStore(env);
 }
 
 async function readBoundedBody(request, maxBytes) {
