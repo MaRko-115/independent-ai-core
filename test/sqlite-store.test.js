@@ -49,10 +49,10 @@ test("SQLite audit events are owner-scoped and bounded", () => {
   try {
     const event = a.recordAuditEvent({
       actorId: "owner",
-      action: "memory.read",
+      action: "auth.accepted",
       resource: "memories",
       outcome: "accepted",
-      metadata: { requestId: "req-1" },
+      metadata: { method: "GET", route: "/v1/memories", credentialVersion: "active" },
       now: "2026-01-01T00:00:00.000Z"
     });
     assert.equal(event.action, "memory.read");
@@ -62,8 +62,15 @@ test("SQLite audit events are owner-scoped and bounded", () => {
       action: "bad", resource: "memories", outcome: "unknown"
     }), /Invalid audit event/);
     assert.throws(() => a.recordAuditEvent({
-      action: "large", resource: "memories", outcome: "error",
-      metadata: { value: "x".repeat(2100) }
-    }), /too large/);
+      actorId: "owner", action: "memory.read", resource: "memories", outcome: "accepted"
+    }), /Invalid audit event/);
+    assert.throws(() => a.recordAuditEvent({
+      actorId: "owner", action: "auth.accepted", resource: "memories", outcome: "accepted",
+      metadata: { method: "GET", route: "/v1/memories", authorization: "Bearer should-never-be-logged" }
+    }), /unsupported field/);
+    assert.throws(() => a.recordAuditEvent({
+      actorId: "owner", action: "auth.accepted", resource: "memories", outcome: "accepted",
+      metadata: { method: "GET", route: "/v1/memories", requestId: "x".repeat(81) }
+    }), /request id/);
   } finally { a.close(); b.close(); }
 });
