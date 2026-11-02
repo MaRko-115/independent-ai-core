@@ -85,8 +85,9 @@ test("document indexing writes document and chunks in one batch", async () => {
 test("knowledge search is owner-scoped and joins documents using owner scope", async () => {
   const db = makeDb();
   await new D1Store(db, "owner-z").searchKnowledge("search term");
-  assert.deepEqual(db.calls[0].values, ["owner-z", "search term", 8]);
+  assert.deepEqual(db.calls[0].values, ["owner-z"]);
   assert.match(db.calls[0].sql, /d\.owner_id = c\.owner_id/);
+  assert.match(db.calls[0].sql, /LIMIT 2000/);
 });
 
 test("document deletion is owner-scoped", async () => {
