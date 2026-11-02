@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { splitTextIntoChunks } from "./d1-store.js";
 import { validateAuditEvent } from "../audit.js";
+import { rankKnowledgeChunks } from "../core/retrieval.js";
 
 const SCHEMA = [
   readFileSync(new URL("../../migrations/0001_memory.sql", import.meta.url), "utf8"),
@@ -107,8 +108,9 @@ export class SQLiteStore {
     const term = query.trim().slice(0, 200);
     if (term.length < 2) return [];
     const safeLimit = Math.min(Math.max(Number(limit) || 8, 1), 20);
-    return this.db.prepare("SELECT d.id AS document_id, d.title, c.chunk_index, c.content FROM knowledge_chunks c JOIN knowledge_documents d ON d.id = c.document_id AND d.owner_id = c.owner_id WHERE c.owner_id = ? AND instr(lower(c.content), lower(?)) > 0 ORDER BY d.updated_at DESC, c.chunk_index ASC LIMIT ?")
-      .all(this.ownerId, term, safeLimit);
+    const rows = this.db.prepare("SELECT d.id AS document_id, d.title, c.chunk_index, c.content FROM knowledge_chunks c JOIN knowledge_documents d ON d.id = c.document_id AND d.owner_id = c.owner_id WHERE c.owner_id = ? ORDER BY d.updated_at DESC, c.chunk_index ASC LIMIT 2000")
+      .all(this.ownerId);
+    return rankKnowledgeChunks(term, rows, safeLimit);
   }
 
   listDocuments(limit = 20) {
