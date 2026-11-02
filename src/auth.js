@@ -23,20 +23,33 @@ function resolveOwnerId(env) {
  * Identity is derived only from trusted deployment configuration after the
  * bearer secret matches; request headers and payloads never select an owner.
  */
-export async function authenticateOwner(request, env = {}) {
+export async function authenticateOwner(request, env = {}, now = Date.now()) {
   const expected = env.API_BEARER_TOKEN;
   if (typeof expected !== "string" || !expected) {
-    return { status: "not_configured", principal: null };
+    return { status: "not_configured", principal: null, credentialVersion: null };
   }
 
   const authorization = request.headers.get("authorization") ?? "";
   const supplied = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
-  if (!await constantTimeSecretMatches(supplied, expected)) {
-    return { status: "denied", principal: null };
+  const previous = env.API_BEARER_TOKEN_PREVIOUS;
+  const previousUntil = typeof env.API_BEARER_TOKEN_PREVIOUS_UNTIL === "string"
+    ? Date.parse(env.API_BEARER_TOKEN_PREVIOUS_UNTIL)
+    : Number.NaN;
+  const previousIsValid = typeof previous === "string" && previous.length > 0 &&
+    Number.isFinite(previousUntil) && previousUntil > now && previousUntil <= now + 24 * 60 * 60 * 1000;
+
+  // Always compare the active credential; compare the previous credential only
+  // during a strictly bounded grace period. Never return or log either value.
+  const activeMatches = await constantTimeSecretMatches(supplied, expected);
+  const previousMatches = previousIsValid
+    ? await constantTimeSecretMatches(supplied, previous)
+    : false;
+  if (!activeMatches && !previousMatches) {
+    return { status: "denied", principal: null, credentialVersion: null };
   }
 
   const ownerId = resolveOwnerId(env);
-  if (!ownerId) return { status: "invalid_owner_configuration", principal: null };
+  if (!ownerId) return { status: "invalid_owner_configuration", principal: null, credentialVersion: null };
 
   const scopes = Object.freeze([...OWNER_SCOPES]);
   const principal = Object.freeze({
@@ -45,7 +58,7 @@ export async function authenticateOwner(request, env = {}) {
     role: "owner",
     scopes
   });
-  return { status: "authorized", principal };
+  return { status: "authorized", principal, credentialVersion: activeMatches ? "active" : "previous" };
 }
 
 export function requiredScopeForRequest(pathname, method) {
