@@ -43,7 +43,7 @@ export function validateAuditEvent({
 export async function writeAuditEvent(store, event) {
   if (!store || typeof store.recordAuditEvent !== "function") return false;
   try {
-    store.recordAuditEvent(event);
+    await store.recordAuditEvent(event);
     return true;
   } catch {
     // Audit failures must not leak internals or turn a credential into a log entry.
