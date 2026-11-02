@@ -72,19 +72,27 @@ export class EvidenceVault {
 
     const artifact = Buffer.from(bytes);
     if (artifact.byteLength > this.maxBytes) throw new RangeError("Evidence artifact exceeds the configured per-item limit.");
-    const total = this.db.prepare(
-      "SELECT COUNT(*) AS entries, COALESCE(SUM(byte_length), 0) AS bytes FROM evidence_artifacts WHERE owner_id = ?"
-    ).get(this.ownerId);
-    if (total.entries >= this.maxEntries) throw new RangeError("Evidence vault entry quota reached.");
-    if (total.bytes + artifact.byteLength > this.maxTotalBytes) throw new RangeError("Evidence vault storage quota reached.");
-
     const id = randomUUID();
     const sha256 = createHash("sha256").update(artifact).digest("hex");
     const observed = validateObservedAt(observedAt);
     const stored = new Date(storedAt).toISOString();
-    this.db.prepare(
-      "INSERT INTO evidence_artifacts (id, owner_id, source_asset, kind, sha256, byte_length, artifact, observed_at, stored_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
-    ).run(id, this.ownerId, sourceAsset, kind, sha256, artifact.byteLength, artifact, observed, stored);
+
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const total = this.db.prepare(
+        "SELECT COUNT(*) AS entries, COALESCE(SUM(byte_length), 0) AS bytes FROM evidence_artifacts WHERE owner_id = ?"
+      ).get(this.ownerId);
+      if (total.entries >= this.maxEntries) throw new RangeError("Evidence vault entry quota reached.");
+      if (total.bytes + artifact.byteLength > this.maxTotalBytes) throw new RangeError("Evidence vault storage quota reached.");
+
+      this.db.prepare(
+        "INSERT INTO evidence_artifacts (id, owner_id, source_asset, kind, sha256, byte_length, artifact, observed_at, stored_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      ).run(id, this.ownerId, sourceAsset, kind, sha256, artifact.byteLength, artifact, observed, stored);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
 
     return { id, source_asset: sourceAsset, kind, sha256, byte_length: artifact.byteLength, observed_at: observed, stored_at: stored };
   }
