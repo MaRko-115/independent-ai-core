@@ -1,4 +1,5 @@
 import { validateAuditEvent } from "../audit.js";
+import { rankKnowledgeChunks } from "../core/retrieval.js";
 
 export const KNOWLEDGE_MAX_DOCUMENT_CHARS = 100_000;
 const CHUNK_SIZE = 1_500;
@@ -100,9 +101,9 @@ export class D1Store {
     if (term.length < 2) return [];
     const safeLimit = Math.min(Math.max(Number(limit) || 8, 1), 20);
     const result = await this.db.prepare(
-      "SELECT d.id AS document_id, d.title, c.chunk_index, c.content FROM knowledge_chunks c JOIN knowledge_documents d ON d.id = c.document_id AND d.owner_id = c.owner_id WHERE c.owner_id = ? AND instr(lower(c.content), lower(?)) > 0 ORDER BY d.updated_at DESC, c.chunk_index ASC LIMIT ?"
-    ).bind(this.ownerId, term, safeLimit).all();
-    return result.results ?? [];
+      "SELECT d.id AS document_id, d.title, c.chunk_index, c.content FROM knowledge_chunks c JOIN knowledge_documents d ON d.id = c.document_id AND d.owner_id = c.owner_id WHERE c.owner_id = ? ORDER BY d.updated_at DESC, c.chunk_index ASC LIMIT 2000"
+    ).bind(this.ownerId).all();
+    return rankKnowledgeChunks(term, result.results ?? [], safeLimit);
   }
 
   async listDocuments(limit = 20) {
