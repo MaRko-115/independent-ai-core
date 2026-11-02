@@ -1,4 +1,5 @@
 import { applyCors, applySecurityHeaders, jsonResponse, readJsonBody } from "./http.js";
+import { writeAuditEvent } from "./audit.js";
 import { authenticateOwner, hasOwnerScope, ownerMatchesStore, requiredScopeForRequest } from "./auth.js";
 import { ModelRegistry } from "./core/model-registry.js";
 import { TaskRouter } from "./core/task-router.js";
@@ -113,20 +114,30 @@ async function route(request, env) {
     }
 
     const authentication = await authenticateOwner(request, env);
+    const auditRoute = isMemoryPath ? "/v1/memories" : isKnowledgePath ? "/v1/knowledge" : "/v1/chat";
+    const auditResource = isMemoryPath ? "memories" : isKnowledgePath ? "knowledge" : "chat";
     if (authentication.status === "not_configured") {
+      await writeAuditEvent(env.STORE, {
+        actorId: "anonymous", action: "auth.denied", resource: "api", outcome: "denied",
+        metadata: { method: request.method, route: auditRoute, credentialVersion: "none", reasonCode: "not_configured" }
+      });
       return jsonResponse({ error: { code: "authentication_not_configured", message: "The API is not enabled until its bearer secret is configured." } }, 503);
     }
     if (authentication.status === "invalid_owner_configuration") {
+      await writeAuditEvent(env.STORE, {
+        actorId: "anonymous", action: "auth.denied", resource: "api", outcome: "denied",
+        metadata: { method: request.method, route: auditRoute, credentialVersion: "none", reasonCode: "invalid_owner_configuration" }
+      });
       return jsonResponse({ error: { code: "owner_configuration_invalid", message: "The trusted owner identity is not configured correctly." } }, 503);
     }
     if (authentication.status !== "authorized") {
+      await writeAuditEvent(env.STORE, {
+        actorId: "anonymous", action: "auth.denied", resource: "api", outcome: "denied",
+        metadata: { method: request.method, route: auditRoute, credentialVersion: "none", reasonCode: "invalid_bearer" }
+      });
       return jsonResponse({ error: { code: "unauthorized", message: "A valid bearer token is required." } }, 401);
     }
     const principal = authentication.principal;
-    const requiredScope = requiredScopeForRequest(url.pathname, request.method);
-    if (!hasOwnerScope(principal, requiredScope)) {
-      return jsonResponse({ error: { code: "insufficient_scope", message: "The authenticated owner does not have permission for this operation." } }, 403);
-    }
 
     let store;
     try {
@@ -137,6 +148,18 @@ async function route(request, env) {
     if (store && !ownerMatchesStore(principal, store)) {
       return jsonResponse({ error: { code: "owner_store_mismatch", message: "Authenticated owner does not match the configured storage scope." } }, 503);
     }
+    const requiredScope = requiredScopeForRequest(url.pathname, request.method);
+    if (!hasOwnerScope(principal, requiredScope)) {
+      await writeAuditEvent(store, {
+        actorId: "owner", action: "auth.scope_denied", resource: auditResource, outcome: "denied",
+        metadata: { method: request.method, route: auditRoute, credentialVersion: authentication.credentialVersion, reasonCode: "scope_denied" }
+      });
+      return jsonResponse({ error: { code: "insufficient_scope", message: "The authenticated owner does not have permission for this operation." } }, 403);
+    }
+    await writeAuditEvent(store, {
+      actorId: "owner", action: "auth.accepted", resource: auditResource, outcome: "accepted",
+      metadata: { method: request.method, route: auditRoute, credentialVersion: authentication.credentialVersion }
+    });
 
     if (isKnowledgePath) {
       if (url.pathname === "/v1/knowledge/upload" && request.method === "POST") {
