@@ -89,14 +89,16 @@ async function route(request, env) {
     }
 
     if (isKnowledgePath) {
+      let contentType = "";
+      let title = "";
       // Validate upload metadata before checking storage so unsupported files get
       // a deterministic 415 response even when D1 has not been configured.
       if (url.pathname === "/v1/knowledge/upload" && request.method === "POST") {
-        const contentType = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+        contentType = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
         if (!["text/plain", "text/markdown"].includes(contentType)) {
           return jsonResponse({ error: { code: "unsupported_media_type", message: "Only text/plain and text/markdown uploads are supported currently." } }, 415);
         }
-        const title = url.searchParams.get("title") ?? "";
+        title = url.searchParams.get("title") ?? "";
         if (!title.trim() || title.length > 200) {
           return jsonResponse({ error: { code: "invalid_document_title", message: "Provide title in the query string (up to 200 characters)." } }, 400);
         }
