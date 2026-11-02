@@ -89,3 +89,34 @@ test("knowledge upload requires a title before storage access", async () => {
   assert.equal(response.status, 400);
   assert.equal((await response.json()).error.code, "invalid_document_title");
 });
+
+test("knowledge upload validates empty text before checking storage", async () => {
+  const response = await worker.fetch(makeRequest("/v1/knowledge/upload?title=sample", {
+    method: "POST",
+    headers: { authorization: "Bearer correct-token", "content-type": "text/plain" },
+    body: "   "
+  }), { API_BEARER_TOKEN: "correct-token" });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error.code, "empty_document");
+});
+
+test("knowledge upload rejects oversized bodies before checking storage", async () => {
+  const response = await worker.fetch(makeRequest("/v1/knowledge/upload?title=sample", {
+    method: "POST",
+    headers: { authorization: "Bearer correct-token", "content-type": "text/plain" },
+    body: "x".repeat(100001)
+  }), { API_BEARER_TOKEN: "correct-token" });
+  assert.equal(response.status, 413);
+  assert.equal((await response.json()).error.code, "body_too_large");
+});
+
+test("knowledge upload rejects malformed UTF-8 before checking storage", async () => {
+  const response = await worker.fetch(makeRequest("/v1/knowledge/upload?title=sample", {
+    method: "POST",
+    headers: { authorization: "Bearer correct-token", "content-type": "text/plain" },
+    body: new Uint8Array([0xff, 0xfe])
+  }), { API_BEARER_TOKEN: "correct-token" });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error.code, "invalid_text_encoding");
+});
+

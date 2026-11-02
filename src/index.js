@@ -103,7 +103,6 @@ async function route(request, env) {
           return jsonResponse({ error: { code: "invalid_document_title", message: "Provide title in the query string (up to 200 characters)." } }, 400);
         }
       }
-      if (!store) return jsonResponse({ error: { code: "storage_not_configured", message: "Configure and migrate the D1 binding before using knowledge endpoints." } }, 503);
       if (url.pathname === "/v1/knowledge/upload" && request.method === "POST") {
         const declaredLength = Number(request.headers.get("content-length") ?? 0);
         if (declaredLength > 100_000) {
@@ -135,6 +134,7 @@ async function route(request, env) {
           return jsonResponse({ error: { code: tooLarge ? "document_too_large" : "document_write_failed", message: tooLarge ? "Document exceeds the supported text size." : "Document could not be indexed." } }, tooLarge ? 413 : 503);
         }
       }
+      if (!store) return jsonResponse({ error: { code: "storage_not_configured", message: "Configure and migrate the D1 binding before using knowledge endpoints." } }, 503);
       if (url.pathname === "/v1/knowledge" && request.method === "POST") {
         const parsed = await readJsonBody(request);
         if (!parsed.ok) return parsed.response;
