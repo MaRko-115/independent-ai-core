@@ -1,6 +1,6 @@
 # Project Labyrinth — Defensive Deception and Evidence Lifecycle
 
-Status: design specification with a first local storage component. No honeypot, public listener, network collector, artifact analyzer, or attacker interaction is implemented.
+Status: design specification with a local evidence vault and a structured, owner-scoped report record. No honeypot, public listener, network collector, automated artifact analyzer, or attacker interaction is implemented.
 
 ## Objective
 
@@ -19,9 +19,9 @@ The "intrusion tax" is evidence and analysis collected inside infrastructure we 
 
 ## Evidence lifecycle
 
-```text
+\`\`\`text
 Observe -> Bound -> Quarantine -> Fingerprint -> Analyze -> Review -> Promote or Delete
-```
+\`\`\`
 
 ### Collection rules
 
@@ -64,29 +64,41 @@ Prefer promoting normalized indicators, signatures, and tests rather than retain
 - No resource exhaustion against third parties, no counter-hacking, and no deliberate harm to a visitor's device.
 - Failure of logging or policy evaluation must fail closed for access to protected resources.
 
-## Proposed local-first implementation sequence
+## Local-first implementation sequence
 
 1. **Evidence schema and policy** — define event types, safe metadata allowlist, retention limits, and owner-scoped queries.
-2. **Offline evidence intake** — accept test fixtures only; hash and validate them; never execute them. A local `EvidenceVault` now stores bounded byte arrays, fixed classification labels, source asset IDs, timestamps, and SHA-256 digests.
-3. **Quarantine storage** — an initial SQLite-backed `EvidenceVault` now uses a separate database path, owner-scoped reads/deletes, per-item and per-owner quotas, and inert byte storage. Retention scheduling and secure erase policy remain future work.
-4. **Analysis reports** — produce structured, provenance-linked findings without executing evidence.
-5. **Regression promotion** — convert reviewed findings into defensive tests and detection rules.
+2. **Offline evidence intake** — accept test fixtures only; hash and validate them; never execute them. EvidenceVault stores bounded byte arrays, fixed classification labels, source asset IDs, timestamps, and SHA-256 digests.
+3. **Quarantine storage** — SQLite-backed, owner-scoped reads/deletes, per-item and per-owner quotas, and inert byte storage. Retention scheduling and secure erase policy remain future work.
+4. **Structured analysis records** — implemented as owner-scoped records tied to the source evidence ID and SHA-256 digest. Reports use fixed classifications, bounded confidence and summary fields, and a limited indicator schema. A report starts as draft; a reviewer may mark it reviewed or rejected once. This is record-keeping only: no analyzer, approval to promote, rule deployment, or model ingestion is implemented.
+5. **Regression promotion** — future work. Reviewed findings must be converted into defensive tests and detection rules through a separate owner-controlled process.
 6. **Deception lab** — only after isolation tests pass, deploy synthetic services in a separate network/VM.
 7. **Monitoring and response** — alerts, owner review, evidence export, and incident playbooks.
+
+## Report data boundaries
+
+- Reports contain normalized indicator metadata only; they do not contain evidence bytes, commands, scripts, URLs, or executable payload fields.
+- Allowed indicator types are fixed in code. Each finding has a bounded value, severity, and optional bounded detail.
+- Report creation verifies that the referenced evidence exists in the same configured owner scope and copies its SHA-256 digest for provenance.
+- Evidence deletion removes its associated reports in the same SQLite transaction.
+- Report text is still untrusted input. Callers must not place credentials, cookies, personal data, or raw request bodies in summaries or findings; the current implementation is not a secret-scanning or redaction system.
+- The configured ownerId is a data-scope selector, not an authentication mechanism. Do not expose these methods to an API until a trusted owner identity is supplied by a separately reviewed control plane.
+- A report marked reviewed is not promoted or approved for production use.
 
 ## Initial acceptance tests
 
 - A deception fixture cannot read or write core SQLite data.
 - A fixture containing a fake bearer token never causes the token to appear in logs, audit metadata, or analysis summaries.
 - Oversized, malformed, nested, or suspicious artifacts are rejected or retained inertly within configured limits.
-- No intake or analysis path executes a submitted file or follows a submitted URL.
+- No intake or report path executes a submitted file or follows a submitted URL.
 - An analysis process has no route to loopback, private networks, metadata endpoints, or core services.
-- Evidence from one owner scope cannot be listed, read, or deleted by another scope. Initial automated tests cover this property for the local vault.
-- A promoted detection rule is traceable to evidence, reviewer, test, and approval.
-- Deletion removes quarantined bytes and their derived working copies according to the retention policy, while retaining only the minimum non-sensitive audit record required.
+- Evidence and reports from one owner scope cannot be listed, read, reviewed, or deleted by another scope.
+- Report provenance remains linked to the exact source digest; deleting source evidence removes its reports.
+- A promoted detection rule is traceable to evidence, reviewer, test, and explicit owner approval.
 
 ## Current implementation status
 
-The repository has a local SQLite runtime, a shared bearer-token gate, a process-local rate limiter, and a SQLite audit table. The audit table is not yet wired to API events. A separate local `EvidenceVault` module now stores bounded, inert byte samples with SHA-256 fingerprints, fixed metadata fields, owner-scoped access, and quotas. It is not connected to HTTP routes or any public listener. There is no deception network, automated collector, artifact analyzer, semantic threat classifier, retention scheduler, or promotion workflow. CI must still confirm the new code and tests.
+The repository has a local SQLite runtime, a shared bearer-token gate, a process-local rate limiter, and a SQLite audit table. The audit table is not yet wired to API events. EvidenceVault stores bounded, inert byte samples with SHA-256 fingerprints, fixed metadata fields, owner-scoped access, and quotas. It now also stores structured, provenance-linked analysis report records and supports a one-time review decision. The vault remains a local module and is not connected to HTTP routes or any public listener.
 
-This document is a design boundary, not evidence that any of those future controls are already deployed.
+There is no deception network, automated collector, artifact analyzer, semantic threat classifier, secret scanner for report text, retention scheduler, dynamic sandbox, or promotion workflow. Network isolation and Windows integration tests remain unverified. The configured owner scope is not authentication.
+
+This document is a design boundary, not evidence that any future control is already deployed.
