@@ -2,7 +2,7 @@
 
 ## Conversation persistence
 
-When D1 is configured and the migration is applied, chat stores user/assistant turns and reads up to 12 recent messages into the next model request. The database query is bounded to 20 messages. The current API authentication is a single shared bearer token and owner scope, not multi-user identity.
+When D1 or local SQLite is configured and the migration is applied, chat stores user/assistant turns and reads up to 12 recent messages into the next model request. The database query is bounded to 20 messages. The current API authentication is a single shared bearer token and owner scope, not multi-user identity.
 
 ## Explicit memories
 

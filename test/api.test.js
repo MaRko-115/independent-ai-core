@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
+import { SQLiteStore } from "../src/storage/sqlite-store.js";
 
 const makeRequest = (path, options = {}) => new Request(`https://core.example${path}`, options);
 
@@ -56,6 +57,28 @@ test("memory endpoints require authentication", async () => {
   const response = await worker.fetch(makeRequest("/v1/memories?q=project"), {});
   assert.equal(response.status, 503);
   assert.equal((await response.json()).error.code, "authentication_not_configured");
+});
+
+test("memory API works with injected local SQLite storage", async () => {
+  const store = new SQLiteStore(":memory:", "api-owner");
+  try {
+    const created = await worker.fetch(makeRequest("/v1/memories", {
+      method: "POST",
+      headers: { authorization: "Bearer local-token", "content-type": "application/json" },
+      body: JSON.stringify({ content: "SQLite memory works", tags: ["local"] })
+    }), { API_BEARER_TOKEN: "local-token", STORE: store });
+    assert.equal(created.status, 201);
+    const memory = (await created.json()).memory;
+    const searched = await worker.fetch(makeRequest("/v1/memories?q=SQLite", {
+      headers: { authorization: "Bearer local-token" }
+    }), { API_BEARER_TOKEN: "local-token", STORE: store });
+    assert.equal(searched.status, 200);
+    assert.equal((await searched.json()).memories[0].id, memory.id);
+    const health = await worker.fetch(makeRequest("/healthz"), { STORE: store });
+    const capabilities = (await health.json()).capabilities;
+    assert.equal(capabilities.persistent_conversations, true);
+    assert.equal(capabilities.explicit_memory, true);
+  } finally { store.close(); }
 });
 
 test("unknown paths return a structured 404", async () => {

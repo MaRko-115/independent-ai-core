@@ -4,48 +4,44 @@
 
 ## الحالة الحالية
 
-**المرحلة 4 — أساس المحادثة والذاكرة والمعرفة النصية، مع استخراج PDF اختياري خلف مفتاح تشغيل.**
+**المرحلة 5 — أساس API والمحادثة والذاكرة والمعرفة، مع دعم تشغيل محلي عبر SQLite.**
 
 - API محادثة وموجّه مزودين مع fallback.
-- طبقة D1 للمحادثات والذكريات التي يضيفها المستخدم صراحة.
-- تخزين مستندات نصية وتقسيمها إلى مقاطع متداخلة.
-- استخراج النص القابل للتحديد من PDF باستخدام PDF.js عبر مكتبة unpdf، ثم فهرسة النص المستخرج في D1.
-- حدود PDF: 1,000,000 بايت، و10 صفحات، و100,000 حرف مستخرج.
-- PDF ingestion معطّل افتراضياً عبر `PDF_INGESTION_ENABLED`؛ لا تفعّله قبل قياس CPU في بيئة الاستضافة.
-- لا يتم حفظ ملف PDF الأصلي؛ الذي يُحفظ هو النص المستخرج ومقاطع المعرفة فقط.
-- ملفات PDF الممسوحة ضوئياً التي لا تحتوي طبقة نص لا تُعالج؛ OCR غير مفعّل.
-- البحث الحالي حرفي داخل المقاطع والذكريات، وليس بحثاً دلالياً أو embeddings.
-- اختبارات Node.js وGitHub Actions تشمل PDF تجريبياً فعلياً.
+- D1 اختياري لبيئة Cloudflare Workers.
+- SQLite محلي للمحادثات والذكريات والمستندات.
+- تشغيل محلي بـ Node.js دون Cloudflare أو D1.
+- PDF extraction اختياري ومحدود ومعطّل افتراضياً.
+- البحث حرفي حالياً، وليس semantic/embeddings.
+- GitHub Actions يفحص syntax ويشغّل الاختبارات.
 
-## ما لا يزال غير جاهز
+## تشغيل محلي
 
-- لا يوجد D1 binding حي، ولا migration مطبقة على قاعدة حقيقية.
-- لم يُنشر Worker ولم تتم إضافة أسرار أو إعدادات مزود.
-- لم يتم اختبار أداء استخراج PDF على Cloudflare Worker منشور.
-- خطة Workers Free محدودة بـ10 ms CPU لكل طلب؛ لذلك يظل PDF ingestion معطلاً افتراضياً، وقد يتجاوز التحليل هذا الحد.
-- لا يوجد OCR، أو بحث vector/semantic، أو واجهة مستخدم، أو وكلاء، أو أدوات تنفيذ.
-- الاختبارات آلية في GitHub وليست اختبار تشغيل حي لخدمات Cloudflare.
+يتطلب Node.js 22.5 أو أحدث. راجع [دليل التشغيل المحلي](docs/local-runtime.md).
 
-## تشغيل الاختبارات
+PowerShell من مجلد المشروع:
 
-يتطلب Node.js 22 أو أحدث:
+```powershell
+npm install
+$env:LOCAL_API_TOKEN = "ضع-هنا-رمزاً-سرياً-طويلاً"
+npm run start:local
+```
 
-~~~bash
-npm install --ignore-scripts --no-audit --no-fund
+الخادم يستمع على `127.0.0.1:8787` محلياً فقط. لا تضع الرمز أو مفاتيح المزود في GitHub.
+
+## ما لم يُنجز
+
+- لم يتم تشغيل الخادم على جهازك أو اختباره من الجوال.
+- لم يتم إعداد مزود AI حي أو مفتاح API.
+- لا توجد استضافة سحابية أو Android UI.
+- لا OCR أو بحث دلالي أو agents/tools بعد.
+- CI لا يثبت تشغيل مزودات خارجية.
+
+## الاختبارات
+
+```bash
+npm install
 npm run check
 npm test
-~~~
+```
 
-## إعداد لاحق
-
-قبل تشغيلها: إنشاء D1 يدوياً، تطبيق migration، ربطه باسم DB، وضبط الأسرار في منصة الاستضافة. لم يتم تنفيذ هذه الخطوات. لا تضع API keys أو نصوص المحادثات في GitHub.
-
-لتفعيل PDF على بيئة قادرة على المعالجة، اضبط المتغير غير السري `PDF_INGESTION_ENABLED=true` بعد اختبار CPU والذاكرة. لا تضبطه لمجرد أن الاختبارات ناجحة.
-
-## الوثائق
-
-- [Architecture](docs/architecture.md)
-- [API contract](docs/api.md)
-- [Security baseline](docs/security.md)
-- [Provider system](docs/providers.md)
-- [Memory and knowledge storage](docs/memory.md)
+الوثائق: [Architecture](docs/architecture.md) · [Local runtime](docs/local-runtime.md) · [API](docs/api.md) · [Security](docs/security.md) · [Providers](docs/providers.md) · [Memory](docs/memory.md)

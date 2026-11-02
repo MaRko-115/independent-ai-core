@@ -1,14 +1,14 @@
 {
   "name": "independent-ai-core",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "Provider-agnostic foundation for an independent AI platform.",
-  "dependencies": {
-    "unpdf": "1.9.1"
-  },
+  "engines": { "node": ">=22.5.0" },
+  "dependencies": { "unpdf": "1.9.1" },
   "scripts": {
     "test": "node --test",
-    "check": "node --check src/index.js && node --check src/http.js && node --check src/core/model-registry.js && node --check src/core/task-router.js && node --check src/providers/contracts.js && node --check src/providers/cloudflare-ai.js && node --check src/providers/openai-compatible.js && node --check src/storage/d1-store.js && node --check src/knowledge/pdf.js"
+    "start:local": "node src/local/server.js",
+    "check": "node --check src/index.js && node --check src/http.js && node --check src/core/model-registry.js && node --check src/core/task-router.js && node --check src/providers/contracts.js && node --check src/providers/cloudflare-ai.js && node --check src/providers/openai-compatible.js && node --check src/storage/d1-store.js && node --check src/storage/sqlite-store.js && node --check src/local/server.js && node --check src/knowledge/pdf.js"
   }
 }

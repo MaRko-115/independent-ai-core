@@ -89,17 +89,17 @@ async function route(request, env) {
     return jsonResponse({
       status: "ok",
       service: "independent-ai-core",
-      phase: "conversation-memory-knowledge-foundation",
+      phase: "local-sqlite-and-conversation-memory-knowledge-foundation",
       providers_configured: router.registry.candidates({ task: "chat" }).map((provider) => provider.id),
       capabilities: {
         request_validation: true,
         provider_registry: true,
         provider_fallback: true,
         model_inference: router.registry.candidates({ task: "chat" }).length > 0,
-        persistent_conversations: Boolean(env.DB),
-        explicit_memory: Boolean(env.DB),
-        document_ingestion: Boolean(env.DB),
-        pdf_text_extraction: Boolean(env.DB) && env.PDF_INGESTION_ENABLED === "true",
+        persistent_conversations: Boolean(env.DB || env.STORE),
+        explicit_memory: Boolean(env.DB || env.STORE),
+        document_ingestion: Boolean(env.DB || env.STORE),
+        pdf_text_extraction: Boolean(env.DB || env.STORE) && env.PDF_INGESTION_ENABLED === "true",
         scanned_pdf_ocr: false,
         semantic_retrieval: false,
         tools: false
@@ -151,7 +151,7 @@ async function route(request, env) {
             return jsonResponse({ error: { code: "body_too_large", message: "PDF uploads are limited to 1,000,000 bytes." } }, 413);
           }
           if (!store) {
-            return jsonResponse({ error: { code: "storage_not_configured", message: "Configure and migrate the D1 binding before using knowledge endpoints." } }, 503);
+            return jsonResponse({ error: { code: "storage_not_configured", message: "Configure persistent storage before using knowledge endpoints." } }, 503);
           }
           const body = await readBoundedBody(request, MAX_PDF_UPLOAD_BYTES);
           if (!body.ok) {
@@ -221,7 +221,7 @@ async function route(request, env) {
           return jsonResponse({ error: { code: "empty_document", message: "Uploaded text must not be empty." } }, 400);
         }
         if (!store) {
-          return jsonResponse({ error: { code: "storage_not_configured", message: "Configure and migrate the D1 binding before using knowledge endpoints." } }, 503);
+          return jsonResponse({ error: { code: "storage_not_configured", message: "Configure persistent storage before using knowledge endpoints." } }, 503);
         }
         try {
           const document = await store.addTextDocument({ title, text, mimeType: contentType });
@@ -237,7 +237,7 @@ async function route(request, env) {
         }
       }
 
-      if (!store) return jsonResponse({ error: { code: "storage_not_configured", message: "Configure and migrate the D1 binding before using knowledge endpoints." } }, 503);
+      if (!store) return jsonResponse({ error: { code: "storage_not_configured", message: "Configure persistent storage before using knowledge endpoints." } }, 503);
       if (url.pathname === "/v1/knowledge" && request.method === "POST") {
         const parsed = await readJsonBody(request);
         if (!parsed.ok) return parsed.response;
@@ -282,7 +282,7 @@ async function route(request, env) {
     }
 
     if (isMemoryPath) {
-      if (!store) return jsonResponse({ error: { code: "storage_not_configured", message: "Configure and migrate the D1 binding before using memory endpoints." } }, 503);
+      if (!store) return jsonResponse({ error: { code: "storage_not_configured", message: "Configure persistent storage before using memory endpoints." } }, 503);
       if (url.pathname === "/v1/memories" && request.method === "POST") {
         const parsed = await readJsonBody(request);
         if (!parsed.ok) return parsed.response;
