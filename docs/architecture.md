@@ -8,7 +8,7 @@ The repository is a Cloudflare Workers-compatible JavaScript API, still in devel
 - `src/providers/`: provider adapters.
 - `src/storage/factory.js`: selects the storage adapter independently of API routes.
 - `src/storage/d1-store.js`: owner-scoped D1 adapter for conversations, memories, text documents, and chunks.
-- Storage portability: routes depend on the store interface, not D1 directly. D1 remains the only implemented persistent adapter; a local SQLite adapter is a future phase, not yet available.
+- Storage portability: routes depend on a storage contract, not D1 directly. `createStore` accepts an injected `STORE` adapter implementing the full contract, which allows a future Node/local SQLite runtime to reuse API logic. D1 remains the only built-in persistent adapter; local SQLite is not implemented yet.
 - `src/knowledge/pdf.js`: bounded PDF text extraction using unpdf/PDF.js.
 - `migrations/`: D1 SQL schema.
 - `test/`: Node built-in tests, including a generated valid PDF fixture.
