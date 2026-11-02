@@ -1,27 +1,28 @@
 # Architecture
 
-## Current foundation
+The repository is a Cloudflare Workers-compatible JavaScript API, still in development.
 
-The project is a Cloudflare Workers-compatible JavaScript service with no runtime dependencies.
+- `src/index.js`: protected API routing, validation, provider dispatch, conversation history and memory/knowledge endpoints.
+- `src/http.js`: JSON responses, bounded body parsing, and CORS allowlisting.
+- `src/core/`: model registry and task routing.
+- `src/providers/`: provider adapters.
+- `src/storage/d1-store.js`: owner-scoped D1 storage for conversations, memories, text documents, and chunks.
+- `migrations/`: D1 SQL schema.
+- `test/`: Node built-in tests with mocked provider/storage behavior.
+- `.github/workflows/ci.yml`: automated syntax checks and tests.
 
-- `src/index.js`: HTTP routing, authentication gate, request validation, and explicit capability reporting.
-- `src/http.js`: JSON responses, bounded JSON body parsing, and origin allowlisting.
-- `test/api.test.js`: Node.js built-in tests.
-- `.github/workflows/ci.yml`: syntax checks and tests on pushes and pull requests.
+## Current functionality in code
 
-## Intended evolution
+Provider selection/fallback, authenticated chat, optional D1-backed conversation persistence, explicit memory CRUD/search, and text-only document chunking/search.
 
-The core will grow behind stable interfaces rather than binding business logic to one AI vendor:
+## Not active in a deployed environment
 
-1. Provider interface and model registry.
-2. Task router and bounded orchestration.
-3. Conversation and memory stores.
-4. Retrieval and file-processing services.
-5. Tool execution with explicit permissions and audit records.
-6. Multimodal adapters for image, audio, and video.
+No Worker deployment, D1 database binding, live model provider, file bucket, queue, vector database, PDF parser, UI, agent tools, or multimodal service has been configured. The tests do not prove live Cloudflare/provider behavior.
 
-Each capability must have a defined interface, tests, documented limits, and a fallback policy before it is advertised as available.
+## Planned next
 
-## Current limitations
-
-No model provider, database, vector index, file store, queue, agent runtime, or user interface is connected. The chat endpoint deliberately returns `501 inference_not_implemented` after authentication and validation. This is a foundation, not a working AI assistant yet.
+1. Verify D1 schema and live integration with explicit authorization.
+2. Add safe file ingestion and PDF text extraction with size/type limits.
+3. Add semantic retrieval and citation-aware context assembly.
+4. Add tool execution only with permission boundaries, audit events, and tests.
+5. Add image/audio/video providers and UI.

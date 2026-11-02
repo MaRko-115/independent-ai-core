@@ -1,39 +1,28 @@
 # API contract
 
+All protected endpoints require `Authorization: Bearer <token>`. Configure `API_BEARER_TOKEN` as a hosting secret; do not commit it.
+
 ## GET /healthz
 
-Returns service health, configured provider identifiers, and implemented capability flags. Provider configuration does not prove remote availability.
+Reports service health, configured providers, and implemented capability flags. Provider configuration does not prove external service availability.
 
 ## POST /v1/chat
 
-Requires `Authorization: Bearer <token>` and `Content-Type: application/json`.
+Request JSON: `message` (required), `conversation_id` (optional), `provider` (optional preference).
 
-Request:
+With configured D1 and the migration applied, the service reads up to 12 recent messages and saves the successful exchange. Without D1, chat is stateless. Response includes `conversation_id` and a persistence status.
 
-```json
-{
-  "message": "Hello",
-  "conversation_id": "optional-client-generated-id",
-  "provider": "optional-provider-preference"
-}
-```
+## Memory
 
-The `provider` field is optional and only changes provider preference. It cannot specify a URL or credentials. The router tries configured providers that support chat and falls back only after retryable failures.
+- `POST /v1/memories`: JSON `{ "content": "...", "tags": ["optional"] }`. Content max 4000 characters; max 10 tags, each max 40 characters.
+- `GET /v1/memories?q=term`: literal substring search; up to 20 matches.
+- `DELETE /v1/memories/:id`: delete one owner-scoped memory.
 
-Success response:
+## Text knowledge
 
-```json
-{
-  "conversation_id": null,
-  "reply": "Provider response",
-  "provider": "provider-id",
-  "model": "model-id",
-  "routing": {
-    "selected_provider": "provider-id",
-    "attempted_providers": ["provider-id"],
-    "fallback_used": false
-  }
-}
-```
+- `POST /v1/knowledge`: JSON `{ "title": "Document title", "text": "Plain text content" }`. Title max 200 characters; text max 100,000 characters. Text is chunked and stored; this endpoint does not accept file uploads or parse PDF.
+- `GET /v1/knowledge`: list documents when q is omitted.
+- `GET /v1/knowledge?q=term`: literal substring search over chunks, up to 20 results.
+- `DELETE /v1/knowledge/:id`: delete a document and its chunks (requires D1 foreign-key cascade).
 
-If no provider is configured, the endpoint returns HTTP 503 with `no_provider_available`. Provider credentials must remain server-side.
+Memory and knowledge endpoints return 503 when D1 is not configured. This code has not been deployed or tested against a live D1 database. The current shared bearer token is single-owner bootstrap authentication, not suitable for a public multi-user service.

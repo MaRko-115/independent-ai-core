@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { D1Store } from "../src/storage/d1-store.js";
+import { D1Store, splitTextIntoChunks } from "../src/storage/d1-store.js";
 
 function makeDb() {
   const calls = [];
@@ -56,4 +56,41 @@ test("memory deletion is restricted to the active owner scope", async () => {
   const db = makeDb();
   assert.equal(await new D1Store(db, "owner-c").deleteMemory("memory-id"), true);
   assert.deepEqual(db.calls[0].values, ["owner-c", "memory-id"]);
+});
+
+test("text chunker preserves text with bounded overlapping chunks", () => {
+  const chunks = splitTextIntoChunks("a".repeat(3400), 1000, 100);
+  assert.equal(chunks.length, 4);
+  assert.equal(chunks[0].length, 1000);
+  assert.equal(chunks.at(-1).length, 700);
+  assert.ok(chunks.every((chunk) => chunk.length <= 1000));
+});
+
+test("text chunker rejects invalid configuration and oversized text", () => {
+  assert.throws(() => splitTextIntoChunks("abc", 100, 100), /Invalid chunk/);
+  assert.throws(() => splitTextIntoChunks("x".repeat(100001)), /100000/);
+});
+
+test("document indexing writes document and chunks in one batch", async () => {
+  const db = makeDb();
+  const result = await new D1Store(db, "owner-z").addTextDocument({ title: "Notes", text: "A useful note." });
+  assert.equal(result.title, "Notes");
+  assert.equal(result.chunks, 1);
+  assert.equal(db.calls[0].method, "batch");
+  assert.equal(db.calls[0].statements.length, 2);
+  assert.match(db.calls[0].statements[0].sql, /knowledge_documents/);
+  assert.match(db.calls[0].statements[1].sql, /knowledge_chunks/);
+});
+
+test("knowledge search is owner-scoped and joins documents using owner scope", async () => {
+  const db = makeDb();
+  await new D1Store(db, "owner-z").searchKnowledge("search term");
+  assert.deepEqual(db.calls[0].values, ["owner-z", "search term", 8]);
+  assert.match(db.calls[0].sql, /d\.owner_id = c\.owner_id/);
+});
+
+test("document deletion is owner-scoped", async () => {
+  const db = makeDb();
+  assert.equal(await new D1Store(db, "owner-z").deleteDocument("doc-id"), true);
+  assert.deepEqual(db.calls[0].values, ["owner-z", "doc-id"]);
 });

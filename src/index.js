@@ -66,11 +66,12 @@ async function route(request, env) {
   }
 
   const isMemoryPath = url.pathname === "/v1/memories" || url.pathname.startsWith("/v1/memories/");
-  if (url.pathname === "/v1/chat" || isMemoryPath) {
+  const isKnowledgePath = url.pathname === "/v1/knowledge" || url.pathname.startsWith("/v1/knowledge/");
+  if (url.pathname === "/v1/chat" || isMemoryPath || isKnowledgePath) {
     if (url.pathname === "/v1/chat" && request.method !== "POST") {
       return jsonResponse({ error: { code: "method_not_allowed", message: "Use POST for this endpoint." } }, 405, { allow: "POST, OPTIONS" });
     }
-    if (isMemoryPath && !["GET", "POST", "DELETE"].includes(request.method)) {
+    if ((isMemoryPath || isKnowledgePath) && !["GET", "POST", "DELETE"].includes(request.method)) {
       return jsonResponse({ error: { code: "method_not_allowed", message: "Use GET, POST, or DELETE for this endpoint." } }, 405);
     }
 
@@ -85,6 +86,46 @@ async function route(request, env) {
       store = requireStore(env);
     } catch {
       return jsonResponse({ error: { code: "storage_unavailable", message: "Persistent storage could not be initialized." } }, 503);
+    }
+
+    if (isKnowledgePath) {
+      if (!store) return jsonResponse({ error: { code: "storage_not_configured", message: "Configure and migrate the D1 binding before using knowledge endpoints." } }, 503);
+      if (url.pathname === "/v1/knowledge" && request.method === "POST") {
+        const parsed = await readJsonBody(request);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.value;
+        if (!body || typeof body !== "object" || Array.isArray(body) ||
+            typeof body.title !== "string" || !body.title.trim() || body.title.length > 200 ||
+            typeof body.text !== "string" || !body.text.trim() || body.text.length > 100000) {
+          return jsonResponse({ error: { code: "invalid_document", message: "Provide a title (up to 200 characters) and text (up to 100000 characters)." } }, 400);
+        }
+        try {
+          const document = await store.addTextDocument({ title: body.title, text: body.text });
+          return jsonResponse({ document }, 201);
+        } catch (error) {
+          const tooLarge = error instanceof RangeError;
+          return jsonResponse({ error: { code: tooLarge ? "document_too_large" : "document_write_failed", message: tooLarge ? "Document exceeds the supported text size." : "Document could not be indexed." } }, tooLarge ? 413 : 503);
+        }
+      }
+      if (url.pathname === "/v1/knowledge" && request.method === "GET") {
+        const query = url.searchParams.get("q");
+        try {
+          if (query === null || !query.trim()) return jsonResponse({ documents: await store.listDocuments() });
+          if (query.length > 200) return jsonResponse({ error: { code: "invalid_query", message: "Search query must be at most 200 characters." } }, 400);
+          return jsonResponse({ chunks: await store.searchKnowledge(query) });
+        } catch {
+          return jsonResponse({ error: { code: "knowledge_search_failed", message: "Knowledge could not be searched." } }, 503);
+        }
+      }
+      const documentId = url.pathname.slice("/v1/knowledge/".length);
+      if (!documentId || documentId.includes("/")) return jsonResponse({ error: { code: "invalid_document_id", message: "A single document id is required." } }, 400);
+      if (request.method !== "DELETE") return jsonResponse({ error: { code: "method_not_allowed", message: "Use DELETE for a document id." } }, 405);
+      try {
+        const deleted = await store.deleteDocument(documentId);
+        return deleted ? jsonResponse({ deleted: true }) : jsonResponse({ error: { code: "document_not_found", message: "Document not found." } }, 404);
+      } catch {
+        return jsonResponse({ error: { code: "document_delete_failed", message: "Document could not be deleted." } }, 503);
+      }
     }
 
     if (isMemoryPath) {

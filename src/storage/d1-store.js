@@ -1,9 +1,32 @@
+export const KNOWLEDGE_MAX_DOCUMENT_CHARS = 100_000;
+const CHUNK_SIZE = 1_500;
+const CHUNK_OVERLAP = 150;
+
+export function splitTextIntoChunks(text, chunkSize = CHUNK_SIZE, overlap = CHUNK_OVERLAP) {
+  if (typeof text !== "string" || !text.trim()) throw new TypeError("Document text must be non-empty.");
+  if (!Number.isInteger(chunkSize) || chunkSize < 100 || !Number.isInteger(overlap) || overlap < 0 || overlap >= chunkSize) {
+    throw new TypeError("Invalid chunk size or overlap.");
+  }
+  const normalized = text.replace(/\r\n?/g, "\n").trim();
+  if (normalized.length > KNOWLEDGE_MAX_DOCUMENT_CHARS) throw new RangeError("Document text exceeds 100000 characters.");
+  const chunks = [];
+  const step = chunkSize - overlap;
+  for (let start = 0; start < normalized.length; start += step) {
+    const chunk = normalized.slice(start, start + chunkSize).trim();
+    if (chunk) chunks.push(chunk);
+    if (start + chunkSize >= normalized.length) break;
+  }
+  return chunks;
+}
+
 export class D1Store {
   constructor(db, ownerId = "single-owner") {
     if (!db || typeof db.prepare !== "function") throw new TypeError("D1 binding required");
+    if (typeof ownerId !== "string" || !ownerId.trim() || ownerId.length > 128) throw new TypeError("Invalid owner scope");
     this.db = db;
     this.ownerId = ownerId;
   }
+
   async listMessages(conversationId, limit = 12) {
     const safeLimit = Math.min(Math.max(Number(limit) || 12, 1), 20);
     const result = await this.db.prepare(
@@ -11,16 +34,19 @@ export class D1Store {
     ).bind(this.ownerId, conversationId, safeLimit).all();
     return (result.results ?? []).reverse();
   }
+
   async saveExchange({ conversationId, userMessage, assistantMessage, provider, model, now = new Date().toISOString() }) {
     if (!conversationId || typeof userMessage !== "string" || typeof assistantMessage !== "string") {
       throw new TypeError("Conversation id and messages are required");
     }
+    const assistantAt = new Date(Date.parse(now) + 1).toISOString();
     await this.db.batch([
-      this.db.prepare("INSERT INTO conversations (id, owner_id, created_at, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(id, owner_id) DO UPDATE SET updated_at = excluded.updated_at").bind(conversationId, this.ownerId, now, now),
+      this.db.prepare("INSERT INTO conversations (id, owner_id, created_at, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(id, owner_id) DO UPDATE SET updated_at = excluded.updated_at").bind(conversationId, this.ownerId, now, assistantAt),
       this.db.prepare("INSERT INTO messages (id, owner_id, conversation_id, role, content, provider, model, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), this.ownerId, conversationId, "user", userMessage, null, null, now),
-      this.db.prepare("INSERT INTO messages (id, owner_id, conversation_id, role, content, provider, model, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), this.ownerId, conversationId, "assistant", assistantMessage, provider ?? null, model ?? null, now)
+      this.db.prepare("INSERT INTO messages (id, owner_id, conversation_id, role, content, provider, model, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), this.ownerId, conversationId, "assistant", assistantMessage, provider ?? null, model ?? null, assistantAt)
     ]);
   }
+
   async addMemory(content, tags = [], now = new Date().toISOString()) {
     if (typeof content !== "string" || !content.trim() || content.length > 4000) throw new TypeError("Invalid memory content");
     if (!Array.isArray(tags) || tags.length > 10 || tags.some((tag) => typeof tag !== "string" || tag.length > 40)) throw new TypeError("Invalid memory tags");
@@ -28,6 +54,7 @@ export class D1Store {
     await this.db.prepare("INSERT INTO memories (id, owner_id, content, tags_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").bind(id, this.ownerId, content.trim(), JSON.stringify(tags), now, now).run();
     return { id, content: content.trim(), tags, created_at: now };
   }
+
   async searchMemories(query, limit = 10) {
     const term = query.trim().slice(0, 200);
     if (term.length < 2) return [];
@@ -35,8 +62,45 @@ export class D1Store {
     const result = await this.db.prepare("SELECT id, content, tags_json, created_at, updated_at FROM memories WHERE owner_id = ? AND instr(lower(content), lower(?)) > 0 ORDER BY updated_at DESC LIMIT ?").bind(this.ownerId, term, safeLimit).all();
     return (result.results ?? []).map((row) => ({ id: row.id, content: row.content, tags: JSON.parse(row.tags_json || "[]"), created_at: row.created_at, updated_at: row.updated_at }));
   }
+
   async deleteMemory(memoryId) {
     const result = await this.db.prepare("DELETE FROM memories WHERE owner_id = ? AND id = ?").bind(this.ownerId, memoryId).run();
+    return (result.meta?.changes ?? 0) > 0;
+  }
+
+  async addTextDocument({ title, text, mimeType = "text/plain", now = new Date().toISOString() }) {
+    if (typeof title !== "string" || !title.trim() || title.length > 200) throw new TypeError("Document title must be 1–200 characters.");
+    if (typeof mimeType !== "string" || mimeType.length > 100) throw new TypeError("Invalid MIME type.");
+    const chunks = splitTextIntoChunks(text);
+    const documentId = crypto.randomUUID();
+    const digestBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    const contentHash = [...new Uint8Array(digestBytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const statements = [
+      this.db.prepare("INSERT INTO knowledge_documents (id, owner_id, title, mime_type, content_hash, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(documentId, this.ownerId, title.trim(), mimeType, contentHash, "indexed", now, now),
+      ...chunks.map((content, chunkIndex) => this.db.prepare("INSERT INTO knowledge_chunks (id, owner_id, document_id, chunk_index, content, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), this.ownerId, documentId, chunkIndex, content, now))
+    ];
+    await this.db.batch(statements);
+    return { id: documentId, title: title.trim(), mime_type: mimeType, chunks: chunks.length, content_hash: contentHash, created_at: now };
+  }
+
+  async searchKnowledge(query, limit = 8) {
+    const term = query.trim().slice(0, 200);
+    if (term.length < 2) return [];
+    const safeLimit = Math.min(Math.max(Number(limit) || 8, 1), 20);
+    const result = await this.db.prepare(
+      "SELECT d.id AS document_id, d.title, c.chunk_index, c.content FROM knowledge_chunks c JOIN knowledge_documents d ON d.id = c.document_id AND d.owner_id = c.owner_id WHERE c.owner_id = ? AND instr(lower(c.content), lower(?)) > 0 ORDER BY d.updated_at DESC, c.chunk_index ASC LIMIT ?"
+    ).bind(this.ownerId, term, safeLimit).all();
+    return result.results ?? [];
+  }
+
+  async listDocuments(limit = 20) {
+    const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 50);
+    const result = await this.db.prepare("SELECT id, title, mime_type, status, created_at, updated_at FROM knowledge_documents WHERE owner_id = ? ORDER BY updated_at DESC LIMIT ?").bind(this.ownerId, safeLimit).all();
+    return result.results ?? [];
+  }
+
+  async deleteDocument(documentId) {
+    const result = await this.db.prepare("DELETE FROM knowledge_documents WHERE owner_id = ? AND id = ?").bind(this.ownerId, documentId).run();
     return (result.meta?.changes ?? 0) > 0;
   }
 }
