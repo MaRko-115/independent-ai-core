@@ -13,6 +13,10 @@ Providers are registered in `ModelRegistry`. The registry filters by task capabi
 
 ## Included adapters
 
+### Local OpenAI-compatible model
+
+A loopback-only adapter can connect to a local Ollama-compatible server. Configure `LOCAL_MODEL_NAME` and optionally `LOCAL_MODEL_BASE_URL` (default `http://127.0.0.1:11434/v1`). No API key is sent to the local endpoint. The endpoint must be localhost or 127.0.0.1 over HTTP; remote plaintext endpoints are rejected. A local model is only usable after the model runtime is installed and running on the same machine.
+
 ### Cloudflare Workers AI
 
 Requires a Workers AI binding named `AI` and a `CF_AI_MODEL` environment variable, for example a model identifier supported by the account. This adapter is not active until those are configured.
@@ -34,4 +38,4 @@ A local `isAvailable()` check confirms configuration, not real provider health, 
 
 ## Current limitations
 
-No provider credentials or Workers AI binding have been configured in this repository change. The adapters and fallback logic are implemented and tested with local mocks; live inference is not claimed until a real provider is configured and verified.
+No provider credentials or Workers AI binding have been configured in this repository change. The local adapter is code only; it does not install a model runtime or download model weights. The adapters and fallback logic are implemented and tested with local mocks; live inference is not claimed until a real provider is configured and verified.
