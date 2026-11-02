@@ -13,3 +13,13 @@
 ## Before production
 
 Add user-level authentication, authorization scopes, rate limiting, abuse controls, secret rotation, data-retention rules, privacy review, structured redacted logs, and security tests. A single shared bearer token is only a temporary bootstrap gate, not a multi-user identity system.
+
+
+## Local runtime hardening
+
+- The local Node.js server binds only to 127.0.0.1; do not change this to 0.0.0.0 without a separate network threat review.
+- Local requests are rate-limited per loopback client address (120 requests per 60 seconds), with a bounded in-memory limiter table.
+- The local HTTP server caps header size, request duration, header timeout, keep-alive duration, and requests per socket.
+- API bearer-secret comparison uses Web Crypto SHA-256 digests and a fixed-length byte comparison rather than direct string equality.
+- API responses add browser security headers; HSTS is emitted only for HTTPS requests.
+- This local rate limiter is process-local and is not a distributed rate limiter for a future multi-instance deployment.
