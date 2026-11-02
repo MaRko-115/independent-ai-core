@@ -1,5 +1,6 @@
 import { applyCors, applySecurityHeaders, jsonResponse, readJsonBody } from "./http.js";
 import { writeAuditEvent } from "./audit.js";
+import { createRateLimiter } from "./security.js";
 import { authenticateOwner, hasOwnerScope, ownerMatchesStore, requiredScopeForRequest } from "./auth.js";
 import { ModelRegistry } from "./core/model-registry.js";
 import { TaskRouter } from "./core/task-router.js";
@@ -10,6 +11,7 @@ import { createStore } from "./storage/factory.js";
 const MAX_MESSAGE_LENGTH = 12_000;
 const MAX_TEXT_UPLOAD_BYTES = 100_000;
 const MAX_PDF_UPLOAD_BYTES = 1_000_000;
+const authFailureLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 10, maxEntries: 4_096 });
 
 
 
@@ -131,6 +133,16 @@ async function route(request, env) {
       return jsonResponse({ error: { code: "owner_configuration_invalid", message: "The trusted owner identity is not configured correctly." } }, 503);
     }
     if (authentication.status !== "authorized") {
+      const clientAddress = request.headers.get("cf-connecting-ip") ??
+        request.headers.get("x-local-client-address");
+      if (clientAddress) {
+        const failureLimit = authFailureLimiter.check(clientAddress);
+        if (!failureLimit.allowed) {
+          return jsonResponse({ error: { code: "rate_limited", message: "Too many authentication attempts. Please wait before retrying." } }, 429, {
+            "retry-after": String(failureLimit.retryAfterSeconds)
+          });
+        }
+      }
       await writeAuditEvent(env.STORE, {
         actorId: "anonymous", action: "auth.denied", resource: "api", outcome: "denied",
         metadata: { method: request.method, route: auditRoute, credentialVersion: "none", reasonCode: "invalid_bearer" }
