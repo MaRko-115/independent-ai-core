@@ -48,6 +48,21 @@ export async function authenticateOwner(request, env = {}) {
   return { status: "authorized", principal };
 }
 
+export function requiredScopeForRequest(pathname, method) {
+  if (pathname === "/v1/chat") return method === "POST" ? "chat:write" : null;
+  if (pathname === "/v1/memories" || pathname.startsWith("/v1/memories/")) {
+    if (method === "GET") return "memory:read";
+    if (method === "POST" || method === "DELETE") return "memory:write";
+    return null;
+  }
+  if (pathname === "/v1/knowledge" || pathname.startsWith("/v1/knowledge/")) {
+    if (method === "GET") return "knowledge:read";
+    if (method === "POST" || method === "DELETE") return "knowledge:write";
+    return null;
+  }
+  return null;
+}
+
 export function hasOwnerScope(principal, requiredScope) {
   return Boolean(
     principal &&
