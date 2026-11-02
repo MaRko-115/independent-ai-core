@@ -64,7 +64,12 @@ test("memory API works with injected local SQLite storage", async () => {
   try {
     const created = await worker.fetch(makeRequest("/v1/memories", {
       method: "POST",
-      headers: { authorization: "Bearer local-token", "content-type": "application/json" },
+      headers: {
+        authorization: "Bearer local-token",
+        "content-type": "application/json",
+        "x-owner-id": "attacker-selected-owner",
+        "x-role": "admin"
+      },
       body: JSON.stringify({ content: "SQLite memory works", tags: ["local"] })
     }), { API_BEARER_TOKEN: "local-token", STORE: store });
     assert.equal(created.status, 201);
@@ -78,6 +83,21 @@ test("memory API works with injected local SQLite storage", async () => {
     const capabilities = (await health.json()).capabilities;
     assert.equal(capabilities.persistent_conversations, true);
     assert.equal(capabilities.explicit_memory, true);
+  } finally { store.close(); }
+});
+
+test("protected routes fail closed when authenticated owner and storage scope differ", async () => {
+  const store = new SQLiteStore(":memory:", "storage-owner");
+  try {
+    const response = await worker.fetch(makeRequest("/v1/memories", {
+      headers: { authorization: "Bearer local-token" }
+    }), {
+      API_BEARER_TOKEN: "local-token",
+      OWNER_SCOPE_ID: "different-owner",
+      STORE: store
+    });
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error.code, "owner_store_mismatch");
   } finally { store.close(); }
 });
 
