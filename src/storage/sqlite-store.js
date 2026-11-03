@@ -23,6 +23,8 @@ export class SQLiteStore {
     }
     this.ownerId = ownerId;
     this.embeddingProvider = embeddingProvider;
+    this.embeddingCache = new Map();
+    this.embeddingInFlight = new Map();
     this.db = new DatabaseSync(path);
     this.db.exec("PRAGMA foreign_keys = ON");
     this.db.exec(SCHEMA);
@@ -41,7 +43,25 @@ export class SQLiteStore {
   }
 
   async _embedText(text) {
-    return createEmbedding(this.embeddingProvider, text);
+    if (!this.embeddingProvider) return null;
+    const key = `${this._embeddingModelKey()}\\u0000${text}`;
+    if (this.embeddingCache.has(key)) return this.embeddingCache.get(key);
+    if (this.embeddingInFlight.has(key)) return this.embeddingInFlight.get(key);
+
+    const pending = createEmbedding(this.embeddingProvider, text);
+    this.embeddingInFlight.set(key, pending);
+    try {
+      const embedding = await pending;
+      if (embedding) {
+        this.embeddingCache.set(key, embedding);
+        if (this.embeddingCache.size > 128) {
+          this.embeddingCache.delete(this.embeddingCache.keys().next().value);
+        }
+      }
+      return embedding;
+    } finally {
+      this.embeddingInFlight.delete(key);
+    }
   }
 
   async _embedTexts(texts) {
