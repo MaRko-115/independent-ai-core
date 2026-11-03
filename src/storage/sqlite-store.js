@@ -5,7 +5,7 @@ import { splitTextIntoChunks } from "./d1-store.js";
 import { validateAuditEvent } from "../audit.js";
 import { rankKnowledgeChunks } from "../core/retrieval.js";
 import { rankMemoryRows } from "../core/memory-retrieval.js";
-import { rankVectorRows } from "../core/vector-retrieval.js";
+import { rankVectorRows, mergeSemanticAndLexical } from "../core/vector-retrieval.js";
 import { createEmbedding, createEmbeddings, parseStoredEmbedding } from "../core/embedding-utils.js";
 
 const SCHEMA = [
@@ -104,7 +104,11 @@ export class SQLiteStore {
       }));
     const queryEmbedding = await this._embedText(term);
     if (queryEmbedding && rows.some((row) => row.embedding)) {
-      return rankVectorRows(queryEmbedding, rows, { limit: safeLimit });
+      return mergeSemanticAndLexical(
+        rankVectorRows(queryEmbedding, rows, { limit: safeLimit }),
+        rankMemoryRows(term, rows, safeLimit),
+        { limit: safeLimit, key: (row) => row.id }
+      );
     }
     return rankMemoryRows(term, rows, safeLimit);
   }
@@ -144,7 +148,11 @@ export class SQLiteStore {
       }));
     const queryEmbedding = await this._embedText(term);
     if (queryEmbedding && rows.some((row) => row.embedding)) {
-      return rankVectorRows(queryEmbedding, rows, { limit: safeLimit });
+      return mergeSemanticAndLexical(
+        rankVectorRows(queryEmbedding, rows, { limit: safeLimit }),
+        rankKnowledgeChunks(term, rows, safeLimit),
+        { limit: safeLimit, key: (row) => `${row.document_id}:${row.chunk_index}` }
+      );
     }
     return rankKnowledgeChunks(term, rows, safeLimit);
   }
