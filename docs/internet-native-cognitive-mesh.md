@@ -173,3 +173,20 @@ All three semantic fields are required together; legacy text-only claims remain 
 This is deliberately **not a truth engine**. It does not choose a winner based on confidence, trust labels, or popularity. It preserves source-level evidence for a later review step. Arabic diacritics, tatweel, Unicode normalization, case, and whitespace are normalized for matching; this is a heuristic and can still miss semantic equivalence.
 
 Current limitations: no semantic extraction from arbitrary prose, no SQLite persistence for relation groups, no live web retrieval, and no automatic memory promotion. These are not yet implemented.
+
+
+## 13. Local SQLite evidence ledger (implemented experimentally)
+
+The SQLite runtime now includes migration `0003_evidence_ledger.sql` and owner-scoped methods:
+
+- `addEvidenceCapsule(input)`: validates through the Evidence Capsule schema and persists the serialized capsule, source URL, content hash, privacy, trust, and approval flag.
+- Exact source URL + content hash duplicates are idempotent; distinct source URLs remain distinct evidence records.
+- `getEvidenceCapsule(id)` and `listEvidenceCapsules({ limit, privacy })` retrieve only rows belonging to the configured owner.
+- `recordBeliefRevision(...)` appends a revision rather than updating a previous snapshot. It accepts a bounded state object, a controlled reason code, and optional evidence IDs that must belong to the same owner.
+- `listBeliefRevisions(...)` returns the bounded revision history in chronological order.
+
+Important boundaries:
+- The belief ledger stores a **reviewable state snapshot**, not an automatically inferred truth.
+- No source is promoted automatically, and owner approval is not implied by saving evidence.
+- This iteration is SQLite-only; D1/cloud adapter support and API routes are not included.
+- Schema migration and persistence tests must pass CI before treating this as validated.
