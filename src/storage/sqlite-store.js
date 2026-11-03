@@ -9,6 +9,19 @@ import { rankVectorRows, mergeSemanticAndLexical } from "../core/vector-retrieva
 import { createEmbedding, createEmbeddings, parseStoredEmbedding } from "../core/embedding-utils.js";
 import { createEvidenceCapsule } from "../knowledge/evidence-capsule.js";
 
+function normalizeEvidenceKey(value, field) {
+  if (typeof value !== "string" || !value.trim() || value.length > 500) {
+    throw new TypeError(field + " must be 1–500 characters.");
+  }
+  const normalized = value.normalize("NFKC").toLocaleLowerCase("und");
+  const clean = Array.from(normalized).filter((character) => {
+    const code = character.codePointAt(0);
+    return !((code >= 0x064B && code <= 0x065F) || code === 0x0670 || code === 0x0640 ||
+      (code >= 0x200E && code <= 0x200F) || (code >= 0x202A && code <= 0x202E));
+  }).join("");
+  return clean.replace(/\s+/g, " ").trim();
+}
+
 const SCHEMA = [
   readFileSync(new URL("../../migrations/0001_memory.sql", import.meta.url), "utf8"),
   readFileSync(new URL("../../migrations/0002_security_audit.sql", import.meta.url), "utf8"),
@@ -115,17 +128,8 @@ export class SQLiteStore {
    * This records an owner's assessment; it does not infer truth from evidence.
    */
   recordBeliefRevision({ subject, predicate, state, reason = "manual", evidenceIds = [], now = new Date().toISOString() }) {
-    const cleanKey = (value, field) => {
-      if (typeof value !== "string" || !value.trim() || value.length > 500) {
-        throw new TypeError(field + " must be 1–500 characters.");
-      }
-      return value.normalize("NFKC").toLocaleLowerCase("und")
-        .replace(/[\\u064B-\\u065F\\u0670\\u0640]/g, "")
-        .replace(/[\\u200E\\u200F\\u202A-\\u202E]/g, "")
-        .replace(/\\s+/g, " ").trim();
-    };
-    const subjectKey = cleanKey(subject, "subject");
-    const predicateKey = cleanKey(predicate, "predicate");
+    const subjectKey = normalizeEvidenceKey(subject, "subject");
+    const predicateKey = normalizeEvidenceKey(predicate, "predicate");
     const reasons = new Set(["observation", "corroboration", "conflict", "owner-review", "source-expired", "manual"]);
     if (!reasons.has(reason)) throw new TypeError("Invalid belief revision reason.");
     if (!state || typeof state !== "object" || Array.isArray(state)) throw new TypeError("state must be an object.");
