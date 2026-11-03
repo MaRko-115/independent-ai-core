@@ -45,11 +45,13 @@ test("memory validation rejects empty and oversized content", async () => {
   await assert.rejects(() => store.addMemory("x".repeat(4001)), /Invalid memory/);
 });
 
-test("memory search is owner-scoped and uses literal substring matching", async () => {
+test("memory search loads a bounded owner-scoped candidate set for relevance ranking", async () => {
   const db = makeDb();
   await new D1Store(db, "owner-b").searchMemories("  project  ");
-  assert.deepEqual(db.calls[0].values, ["owner-b", "project", 10]);
-  assert.match(db.calls[0].sql, /instr\(lower\(content\), lower\(\?\)\)/);
+  assert.deepEqual(db.calls[0].values, ["owner-b"]);
+  assert.match(db.calls[0].sql, /WHERE owner_id = \?/);
+  assert.match(db.calls[0].sql, /ORDER BY updated_at DESC LIMIT 1000/);
+  assert.doesNotMatch(db.calls[0].sql, /instr\(/);
 });
 
 test("memory deletion is restricted to the active owner scope", async () => {
