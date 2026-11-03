@@ -11,7 +11,8 @@ class RuntimePolicyTest {
         freeStorageMb = 8192,
         batteryPercent = 80,
         isCharging = false,
-        thermalLevel = ThermalLevel.NONE
+        thermalLevel = ThermalLevel.NONE,
+        batteryTemperatureCelsius = 30.0
     )
 
     @Test
@@ -27,6 +28,26 @@ class RuntimePolicyTest {
         val result = RuntimePolicy.evaluate(LocalTask.LIGHT_INDEXING, hotDevice)
         assertFalse(result.allowed)
         assertEquals("thermal_pressure", result.reason)
+    }
+
+    @Test
+    fun inferenceIsBlockedWhenThermalTelemetryIsUnavailable() {
+        val unknownThermal = healthyDevice.copy(thermalLevel = ThermalLevel.UNKNOWN)
+        val result = RuntimePolicy.evaluate(
+            LocalTask.MODEL_INFERENCE,
+            unknownThermal,
+            modelBenchmarkPassed = true
+        )
+        assertFalse(result.allowed)
+        assertEquals("thermal_status_unavailable", result.reason)
+    }
+
+    @Test
+    fun heavyTasksAreBlockedWhenBatteryTemperatureIsHigh() {
+        val hotBattery = healthyDevice.copy(batteryTemperatureCelsius = 42.0)
+        val result = RuntimePolicy.evaluate(LocalTask.LIGHT_INDEXING, hotBattery)
+        assertFalse(result.allowed)
+        assertEquals("battery_temperature_high", result.reason)
     }
 
     @Test
@@ -48,5 +69,20 @@ class RuntimePolicyTest {
             modelBenchmarkPassed = true
         )
         assertTrue(result.allowed)
+    }
+
+    @Test
+    fun inferenceIsBlockedBelowMemoryAndStorageThresholds() {
+        val constrainedDevice = healthyDevice.copy(
+            availableRamMb = 2047,
+            freeStorageMb = 2047
+        )
+        val result = RuntimePolicy.evaluate(
+            LocalTask.MODEL_INFERENCE,
+            constrainedDevice,
+            modelBenchmarkPassed = true
+        )
+        assertFalse(result.allowed)
+        assertEquals("insufficient_available_ram", result.reason)
     }
 }
