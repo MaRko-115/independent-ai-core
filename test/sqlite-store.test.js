@@ -146,10 +146,37 @@ test("SQLite upgrades a database created before vector columns existed", async (
     try {
       const columns = store.db.prepare("PRAGMA table_info(memories)").all();
       assert.ok(columns.some((column) => column.name === "embedding_json"));
+      assert.ok(columns.some((column) => column.name === "embedding_model"));
       const found = await store.searchMemories("local cat");
       assert.equal(found[0].id, "legacy-row");
     } finally {
       store.close();
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("SQLite does not compare vectors produced by a different embedding model", async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const directory = mkdtempSync(join(tmpdir(), "independent-ai-model-scope-"));
+  const databasePath = join(directory, "core.sqlite");
+  try {
+    const first = new SQLiteStore(databasePath, "model-owner", {
+      embeddingProvider: { model: "embed-a", async embed(texts) { return texts.map(() => [1, 0]); } }
+    });
+    await first.addMemory("Notes about automobiles and engines");
+    first.close();
+
+    const second = new SQLiteStore(databasePath, "model-owner", {
+      embeddingProvider: { model: "embed-b", async embed(texts) { return texts.map(() => [1, 0]); } }
+    });
+    try {
+      assert.deepEqual(await second.searchMemories("feline household animal"), []);
+    } finally {
+      second.close();
     }
   } finally {
     rmSync(directory, { recursive: true, force: true });
