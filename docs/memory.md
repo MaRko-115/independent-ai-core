@@ -19,7 +19,9 @@ When D1 or local SQLite is configured and the migrations are applied, chat store
 
 ## Embedding and fallback behavior
 
-SQLite and D1 can persist an optional `embedding_json` vector for each memory and knowledge chunk. When a provider is injected, writes generate vectors and searches embed the query, rank vectors with cosine similarity, then append lexical matches to retain discoverability for older or partially embedded rows. Without a provider, or when an embedding request fails, search remains lexical. Raw vectors are not returned from vector-ranked search results.
+SQLite and D1 can persist an optional `embedding_json` vector and its `embedding_model` identity for each memory and knowledge chunk. Memory embeddings include the saved tags; knowledge chunk embeddings include the document title. When a provider is injected, writes generate vectors and searches embed the query, rank compatible vectors with cosine similarity, then append lexical matches to retain discoverability for older or partially embedded rows.
+
+Vectors are compared only when their stored provider/model identity matches the active provider/model. Changing models will not compare incompatible vector spaces; older vectors remain stored but are treated as unindexed for semantic ranking until re-embedded. Without a provider, or when an embedding request fails, search remains lexical. Raw vectors and model metadata are not returned from vector-ranked search results.
 
 The local Node.js runtime can inject the loopback-only Ollama embedding adapter using `LOCAL_EMBEDDING_MODEL`. This requires Ollama and a downloaded embedding model on the same machine. No remote embeddings service is required. Unit tests use deterministic mock vectors; they do not establish the quality of a real model's Arabic retrieval.
 
