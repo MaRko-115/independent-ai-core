@@ -17,7 +17,10 @@ export class SQLiteStore {
   constructor(path = ":memory:", ownerId = "local-owner", { embeddingProvider = null } = {}) {
     if (typeof path !== "string" || !path.trim()) throw new TypeError("SQLite database path is required");
     if (typeof ownerId !== "string" || !ownerId.trim() || ownerId.length > 128) throw new TypeError("Invalid owner scope");
-    if (embeddingProvider !== null && typeof embeddingProvider.embed !== "function") throw new TypeError("Invalid embedding provider");
+    if (embeddingProvider !== null && (typeof embeddingProvider.embed !== "function" ||
+        ![embeddingProvider.model, embeddingProvider.id].some((value) => typeof value === "string" && value.trim()))) {
+      throw new TypeError("Embedding provider must expose embed() and a stable model or id.");
+    }
     this.ownerId = ownerId;
     this.embeddingProvider = embeddingProvider;
     this.db = new DatabaseSync(path);
@@ -31,6 +34,11 @@ export class SQLiteStore {
         this.db.exec(`ALTER TABLE ${table} ADD COLUMN embedding_json TEXT`);
       }
     }
+  }
+
+  _embeddingModelKey() {
+    if (!this.embeddingProvider) return null;
+    return `${this.embeddingProvider.id ?? "custom"}:${this.embeddingProvider.model ?? "default"}`;
   }
 
   async _embedText(text) {
@@ -96,11 +104,11 @@ export class SQLiteStore {
     const term = String(query ?? "").trim().slice(0, 200);
     if (term.length < 2) return [];
     const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 20);
-    const rows = this.db.prepare("SELECT id, content, tags_json, created_at, updated_at, embedding_json FROM memories WHERE owner_id = ? ORDER BY updated_at DESC LIMIT 1000")
+    const rows = this.db.prepare("SELECT id, content, tags_json, created_at, updated_at, embedding_json, embedding_model FROM memories WHERE owner_id = ? ORDER BY updated_at DESC LIMIT 1000")
       .all(this.ownerId).map(({ tags_json, ...row }) => ({
         ...row,
         tags: JSON.parse(tags_json || "[]"),
-        embedding: parseStoredEmbedding(row.embedding_json)
+        embedding: row.embedding_model === this._embeddingModelKey() ? parseStoredEmbedding(row.embedding_json) : null
       }));
     const queryEmbedding = await this._embedText(term);
     if (queryEmbedding && rows.some((row) => row.embedding)) {
@@ -127,7 +135,7 @@ export class SQLiteStore {
     try {
       this.db.prepare("INSERT INTO knowledge_documents (id, owner_id, title, mime_type, content_hash, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
         .run(id, this.ownerId, title.trim(), mimeType, hash, "indexed", now, now);
-      const insert = this.db.prepare("INSERT INTO knowledge_chunks (id, owner_id, document_id, chunk_index, content, created_at, embedding_json) VALUES (?, ?, ?, ?, ?, ?, ?)");
+      const insert = this.db.prepare("INSERT INTO knowledge_chunks (id, owner_id, document_id, chunk_index, content, created_at, embedding_json, embedding_model) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
       chunks.forEach((chunk, index) => insert.run(randomUUID(), this.ownerId, id, index, chunk, now, embeddings[index] ? JSON.stringify(embeddings[index]) : null));
       this.db.exec("COMMIT");
     } catch (error) {
@@ -141,7 +149,7 @@ export class SQLiteStore {
     const term = query.trim().slice(0, 200);
     if (term.length < 2) return [];
     const safeLimit = Math.min(Math.max(Number(limit) || 8, 1), 20);
-    const rows = this.db.prepare("SELECT d.id AS document_id, d.title, c.chunk_index, c.content, c.embedding_json FROM knowledge_chunks c JOIN knowledge_documents d ON d.id = c.document_id AND d.owner_id = c.owner_id WHERE c.owner_id = ? ORDER BY d.updated_at DESC, c.chunk_index ASC LIMIT 2000")
+    const rows = this.db.prepare("SELECT d.id AS document_id, d.title, c.chunk_index, c.content, c.embedding_json, c.embedding_model FROM knowledge_chunks c JOIN knowledge_documents d ON d.id = c.document_id AND d.owner_id = c.owner_id WHERE c.owner_id = ? ORDER BY d.updated_at DESC, c.chunk_index ASC LIMIT 2000")
       .all(this.ownerId).map((row) => ({
         ...row,
         embedding: parseStoredEmbedding(row.embedding_json)
