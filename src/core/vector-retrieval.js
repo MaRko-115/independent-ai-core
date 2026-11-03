@@ -56,3 +56,25 @@ export function rankVectorRows(queryEmbedding, rows, {
       };
     });
 }
+
+
+/**
+ * Keep older or partially embedded records discoverable by appending lexical
+ * matches after semantic matches. Keys must be stable within the result set.
+ */
+export function mergeSemanticAndLexical(semanticResults, lexicalResults, {
+  limit = 5,
+  key = (row) => row.id ?? `${row.document_id}:${row.chunk_index}`
+} = {}) {
+  const cap = Math.min(Math.max(Number(limit) || 5, 1), 20);
+  const merged = [];
+  const seen = new Set();
+  for (const row of [...(semanticResults ?? []), ...(lexicalResults ?? [])]) {
+    const identity = key(row);
+    if (identity === undefined || identity === null || seen.has(identity)) continue;
+    seen.add(identity);
+    merged.push(row);
+    if (merged.length >= cap) break;
+  }
+  return merged;
+}
