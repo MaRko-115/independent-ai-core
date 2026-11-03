@@ -115,7 +115,7 @@ export class D1Store {
     const documentId = crypto.randomUUID();
     const digestBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
     const contentHash = [...new Uint8Array(digestBytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
-    const embeddings = await this._embedTexts(chunks);
+    const embeddings = await this._embedTexts(chunks.map((chunk) => `${title.trim()}\n${chunk}`));
     const statements = [
       this.db.prepare("INSERT INTO knowledge_documents (id, owner_id, title, mime_type, content_hash, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(documentId, this.ownerId, title.trim(), mimeType, contentHash, "indexed", now, now),
       ...chunks.map((content, chunkIndex) => this.db.prepare("INSERT INTO knowledge_chunks (id, owner_id, document_id, chunk_index, content, created_at, embedding_json) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), this.ownerId, documentId, chunkIndex, content, now, embeddings[chunkIndex] ? JSON.stringify(embeddings[chunkIndex]) : null))
