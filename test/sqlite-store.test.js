@@ -76,14 +76,17 @@ test("SQLite audit events are owner-scoped and bounded", () => {
 });
 
 test("SQLite uses semantic embeddings for memory and knowledge retrieval", async () => {
+  const embeddedInputs = [];
   const embeddingProvider = {
     async embed(texts) {
+      embeddedInputs.push(...texts);
       return texts.map((text) => /قط|الحيوان الأليف|حيوان أليف/u.test(text) ? [1, 0] : [0, 1]);
     }
   };
   const store = new SQLiteStore(":memory:", "semantic-owner", { embeddingProvider });
   try {
     const memory = await store.addMemory("أربي قطة في المنزل", ["حيوانات"]);
+    assert.ok(embeddedInputs.some((text) => text.includes("حيوانات")));
     store.db.prepare("INSERT INTO memories (id, owner_id, content, tags_json, created_at, updated_at, embedding_json) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .run("legacy-memory", "semantic-owner", "أحتفظ بهذا الحيوان الأليف في البيت", "[]", "2026-01-01", "2026-01-01", null);
     const memories = await store.searchMemories("ما الحيوان الأليف الذي أربيه؟");
@@ -96,6 +99,7 @@ test("SQLite uses semantic embeddings for memory and knowledge retrieval", async
       title: "ملاحظات الحيوانات",
       text: "القطة حيوان أليف يعيش غالبًا مع الإنسان."
     });
+    assert.ok(embeddedInputs.some((text) => text.includes("ملاحظات الحيوانات")));
     const knowledge = await store.searchKnowledge("أخبرني عن الحيوان الأليف");
     assert.equal(knowledge[0].document_id, document.id);
     assert.equal("embedding_json" in knowledge[0], false);
@@ -117,6 +121,35 @@ test("SQLite vector schema migration is safe when an existing database is reopen
     const second = new SQLiteStore(databasePath, "migration-owner");
     assert.equal((await second.searchMemories("persistent")).length, 1);
     second.close();
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("SQLite upgrades a database created before vector columns existed", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { readFileSync, mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const directory = mkdtempSync(join(tmpdir(), "independent-ai-legacy-"));
+  const databasePath = join(directory, "legacy.sqlite");
+  try {
+    const legacy = new DatabaseSync(databasePath);
+    legacy.exec(readFileSync(new URL("../migrations/0001_memory.sql", import.meta.url), "utf8"));
+    legacy.exec(readFileSync(new URL("../migrations/0002_security_audit.sql", import.meta.url), "utf8"));
+    legacy.prepare("INSERT INTO memories (id, owner_id, content, tags_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .run("legacy-row", "legacy-owner", "A legacy local cat memory", "[]", "2025-01-01", "2025-01-01");
+    legacy.close();
+
+    const store = new SQLiteStore(databasePath, "legacy-owner");
+    try {
+      const columns = store.db.prepare("PRAGMA table_info(memories)").all();
+      assert.ok(columns.some((column) => column.name === "embedding_json"));
+      const found = await store.searchMemories("local cat");
+      assert.equal(found[0].id, "legacy-row");
+    } finally {
+      store.close();
+    }
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
