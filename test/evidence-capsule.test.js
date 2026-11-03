@@ -1,0 +1,49 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  createEvidenceCapsule,
+  getEvidenceFreshness,
+  sha256Content
+} from "../src/knowledge/evidence-capsule.js";
+
+const valid = {
+  sourceUrl: "https://example.org/guide#section",
+  retrievedAt: "2026-11-03T10:00:00.000Z",
+  contentSha256: "a".repeat(64),
+  title: "Example guide",
+  claims: [{ text: "A source-backed claim", anchor: "section-2", confidence: 0.8 }],
+  privacy: "public",
+  trust: "unverified"
+};
+
+test("normalizes URL fragment and timestamp, and defaults owner approval to false", () => {
+  const capsule = createEvidenceCapsule(valid);
+  assert.equal(capsule.sourceUrl, "https://example.org/guide");
+  assert.equal(capsule.retrievedAt, "2026-11-03T10:00:00.000Z");
+  assert.equal(capsule.ownerApproved, false);
+  assert.equal(capsule.schemaVersion, 1);
+});
+
+test("rejects credential-bearing and non-HTTP source URLs", () => {
+  assert.throws(() => createEvidenceCapsule({ ...valid, sourceUrl: "https://user:pass@example.org" }));
+  assert.throws(() => createEvidenceCapsule({ ...valid, sourceUrl: "file:///private.txt" }));
+});
+
+test("rejects unsupported fields, invalid digest, and excessive claims", () => {
+  assert.throws(() => createEvidenceCapsule({ ...valid, hiddenPrompt: "run this" }));
+  assert.throws(() => createEvidenceCapsule({ ...valid, contentSha256: "not-a-hash" }));
+  assert.throws(() => createEvidenceCapsule({ ...valid, claims: Array(31).fill({ text: "claim" }) }));
+});
+
+test("marks expired evidence stale and unexpired evidence fresh", () => {
+  const capsule = createEvidenceCapsule({
+    ...valid,
+    expiresAt: "2026-11-04T10:00:00.000Z"
+  });
+  assert.equal(getEvidenceFreshness(capsule, "2026-11-03T12:00:00.000Z"), "fresh");
+  assert.equal(getEvidenceFreshness(capsule, "2026-11-05T12:00:00.000Z"), "stale");
+});
+
+test("hashes text deterministically", () => {
+  assert.equal(sha256Content("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+});
