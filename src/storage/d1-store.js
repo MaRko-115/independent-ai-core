@@ -1,6 +1,8 @@
 import { validateAuditEvent } from "../audit.js";
 import { rankKnowledgeChunks } from "../core/retrieval.js";
 import { rankMemoryRows } from "../core/memory-retrieval.js";
+import { rankVectorRows } from "../core/vector-retrieval.js";
+import { createEmbedding, createEmbeddings, parseStoredEmbedding } from "../core/embedding-utils.js";
 
 export const KNOWLEDGE_MAX_DOCUMENT_CHARS = 100_000;
 const CHUNK_SIZE = 1_500;
@@ -25,11 +27,21 @@ export function splitTextIntoChunks(text, chunkSize = CHUNK_SIZE, overlap = CHUN
 }
 
 export class D1Store {
-  constructor(db, ownerId = "single-owner") {
+  constructor(db, ownerId = "single-owner", { embeddingProvider = null } = {}) {
     if (!db || typeof db.prepare !== "function") throw new TypeError("D1 binding required");
     if (typeof ownerId !== "string" || !ownerId.trim() || ownerId.length > 128) throw new TypeError("Invalid owner scope");
+    if (embeddingProvider !== null && typeof embeddingProvider.embed !== "function") throw new TypeError("Invalid embedding provider");
     this.db = db;
     this.ownerId = ownerId;
+    this.embeddingProvider = embeddingProvider;
+  }
+
+  async _embedText(text) {
+    return createEmbedding(this.embeddingProvider, text);
+  }
+
+  async _embedTexts(texts) {
+    return createEmbeddings(this.embeddingProvider, texts);
   }
 
   async recordAuditEvent(input) {
@@ -65,7 +77,8 @@ export class D1Store {
     if (typeof content !== "string" || !content.trim() || content.length > 4000) throw new TypeError("Invalid memory content");
     if (!Array.isArray(tags) || tags.length > 10 || tags.some((tag) => typeof tag !== "string" || tag.length > 40)) throw new TypeError("Invalid memory tags");
     const id = crypto.randomUUID();
-    await this.db.prepare("INSERT INTO memories (id, owner_id, content, tags_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").bind(id, this.ownerId, content.trim(), JSON.stringify(tags), now, now).run();
+    const embedding = await this._embedText(content.trim());
+    await this.db.prepare("INSERT INTO memories (id, owner_id, content, tags_json, created_at, updated_at, embedding_json) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(id, this.ownerId, content.trim(), JSON.stringify(tags), now, now, embedding ? JSON.stringify(embedding) : null).run();
     return { id, content: content.trim(), tags, created_at: now };
   }
 
@@ -73,8 +86,16 @@ export class D1Store {
     const term = String(query ?? "").trim().slice(0, 200);
     if (term.length < 2) return [];
     const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 20);
-    const result = await this.db.prepare("SELECT id, content, tags_json, created_at, updated_at FROM memories WHERE owner_id = ? ORDER BY updated_at DESC LIMIT 1000").bind(this.ownerId).all();
-    const rows = (result.results ?? []).map((row) => ({ ...row, tags: JSON.parse(row.tags_json || "[]") }));
+    const result = await this.db.prepare("SELECT id, content, tags_json, created_at, updated_at, embedding_json FROM memories WHERE owner_id = ? ORDER BY updated_at DESC LIMIT 1000").bind(this.ownerId).all();
+    const rows = (result.results ?? []).map((row) => ({
+      ...row,
+      tags: JSON.parse(row.tags_json || "[]"),
+      embedding: parseStoredEmbedding(row.embedding_json)
+    }));
+    const queryEmbedding = await this._embedText(term);
+    if (queryEmbedding && rows.some((row) => row.embedding)) {
+      return rankVectorRows(queryEmbedding, rows, { limit: safeLimit });
+    }
     return rankMemoryRows(term, rows, safeLimit);
   }
 
@@ -90,9 +111,10 @@ export class D1Store {
     const documentId = crypto.randomUUID();
     const digestBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
     const contentHash = [...new Uint8Array(digestBytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const embeddings = await this._embedTexts(chunks);
     const statements = [
       this.db.prepare("INSERT INTO knowledge_documents (id, owner_id, title, mime_type, content_hash, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(documentId, this.ownerId, title.trim(), mimeType, contentHash, "indexed", now, now),
-      ...chunks.map((content, chunkIndex) => this.db.prepare("INSERT INTO knowledge_chunks (id, owner_id, document_id, chunk_index, content, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), this.ownerId, documentId, chunkIndex, content, now))
+      ...chunks.map((content, chunkIndex) => this.db.prepare("INSERT INTO knowledge_chunks (id, owner_id, document_id, chunk_index, content, created_at, embedding_json) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), this.ownerId, documentId, chunkIndex, content, now, embeddings[chunkIndex] ? JSON.stringify(embeddings[chunkIndex]) : null))
     ];
     await this.db.batch(statements);
     return { id: documentId, title: title.trim(), mime_type: mimeType, chunks: chunks.length, content_hash: contentHash, created_at: now };
@@ -103,9 +125,17 @@ export class D1Store {
     if (term.length < 2) return [];
     const safeLimit = Math.min(Math.max(Number(limit) || 8, 1), 20);
     const result = await this.db.prepare(
-      "SELECT d.id AS document_id, d.title, c.chunk_index, c.content FROM knowledge_chunks c JOIN knowledge_documents d ON d.id = c.document_id AND d.owner_id = c.owner_id WHERE c.owner_id = ? ORDER BY d.updated_at DESC, c.chunk_index ASC LIMIT 2000"
+      "SELECT d.id AS document_id, d.title, c.chunk_index, c.content, c.embedding_json FROM knowledge_chunks c JOIN knowledge_documents d ON d.id = c.document_id AND d.owner_id = c.owner_id WHERE c.owner_id = ? ORDER BY d.updated_at DESC, c.chunk_index ASC LIMIT 2000"
     ).bind(this.ownerId).all();
-    return rankKnowledgeChunks(term, result.results ?? [], safeLimit);
+    const rows = (result.results ?? []).map((row) => ({
+      ...row,
+      embedding: parseStoredEmbedding(row.embedding_json)
+    }));
+    const queryEmbedding = await this._embedText(term);
+    if (queryEmbedding && rows.some((row) => row.embedding)) {
+      return rankVectorRows(queryEmbedding, rows, { limit: safeLimit });
+    }
+    return rankKnowledgeChunks(term, rows, safeLimit);
   }
 
   async listDocuments(limit = 20) {
