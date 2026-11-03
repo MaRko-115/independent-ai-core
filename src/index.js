@@ -4,6 +4,7 @@ import { ModelRegistry } from "./core/model-registry.js";
 import { TaskRouter } from "./core/task-router.js";
 import { CloudflareWorkersAIProvider } from "./providers/cloudflare-ai.js";
 import { OpenAICompatibleProvider } from "./providers/openai-compatible.js";
+import { LocalIntentProvider } from "./providers/local-intent.js";
 import { createStore } from "./storage/factory.js";
 
 const MAX_MESSAGE_LENGTH = 12_000;
@@ -29,6 +30,7 @@ function validateChatPayload(value) {
 
 function createRouter(env = {}) {
   const registry = new ModelRegistry();
+  registry.register(new LocalIntentProvider());
   registry.register(new CloudflareWorkersAIProvider({ binding: env.AI, model: env.CF_AI_MODEL }));
   registry.register(new OpenAICompatibleProvider({
     baseUrl: env.OPENAI_COMPAT_BASE_URL,
@@ -96,7 +98,8 @@ async function route(request, env) {
         request_validation: true,
         provider_registry: true,
         provider_fallback: true,
-        model_inference: router.registry.candidates({ task: "chat" }).length > 0,
+        local_inference: router.registry.candidates({ task: "chat" }).some((provider) => provider.id === "local-intent"),
+        model_inference: router.registry.candidates({ task: "chat" }).some((provider) => provider.id !== "local-intent"),
         persistent_conversations: Boolean(env.DB || env.STORE),
         explicit_memory: Boolean(env.DB || env.STORE),
         document_ingestion: Boolean(env.DB || env.STORE),

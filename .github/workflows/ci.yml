@@ -25,3 +25,5 @@ jobs:
         run: npm run check
       - name: Run tests
         run: npm test
+      - name: Run bounded local benchmark
+        run: npm run benchmark:local
