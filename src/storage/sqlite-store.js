@@ -169,8 +169,8 @@ export class SQLiteStore {
   }
 
   listBeliefRevisions({ subject, predicate, limit = 20 } = {}) {
-    const subjectKey = typeof subject === "string" ? subject.normalize("NFKC").toLocaleLowerCase("und").trim() : "";
-    const predicateKey = typeof predicate === "string" ? predicate.normalize("NFKC").toLocaleLowerCase("und").trim() : "";
+    const subjectKey = normalizeEvidenceKey(subject, "subject");
+    const predicateKey = normalizeEvidenceKey(predicate, "predicate");
     if (!subjectKey || !predicateKey || subjectKey.length > 500 || predicateKey.length > 500) {
       throw new TypeError("subject and predicate are required and must be bounded.");
     }
