@@ -48,7 +48,7 @@ export class D1Store {
 
   async _embedText(text) {
     if (!this.embeddingProvider) return null;
-    const key = `${this._embeddingModelKey()}\\u0000${text}`;
+    const key = JSON.stringify([this._embeddingModelKey(), text]);
     if (this.embeddingCache.has(key)) return this.embeddingCache.get(key);
     if (this.embeddingInFlight.has(key)) return this.embeddingInFlight.get(key);
 
