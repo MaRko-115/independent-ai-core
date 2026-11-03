@@ -2,7 +2,7 @@ name: Core checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/internet-native-cognitive-mesh]
   pull_request:
     branches: [main]
 
