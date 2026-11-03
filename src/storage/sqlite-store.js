@@ -86,7 +86,7 @@ export class SQLiteStore {
     if (typeof content !== "string" || !content.trim() || content.length > 4000) throw new TypeError("Invalid memory content");
     if (!Array.isArray(tags) || tags.length > 10 || tags.some((tag) => typeof tag !== "string" || tag.length > 40)) throw new TypeError("Invalid memory tags");
     const id = randomUUID(), trimmed = content.trim();
-    const embedding = await this._embedText(trimmed);
+    const embedding = await this._embedText(`${trimmed} ${tags.join(" ")}`.trim());
     this.db.prepare("INSERT INTO memories (id, owner_id, content, tags_json, created_at, updated_at, embedding_json) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .run(id, this.ownerId, trimmed, JSON.stringify(tags), now, now, embedding ? JSON.stringify(embedding) : null);
     return { id, content: trimmed, tags, created_at: now };
@@ -122,7 +122,7 @@ export class SQLiteStore {
     if (typeof mimeType !== "string" || mimeType.length > 100) throw new TypeError("Invalid MIME type.");
     const chunks = splitTextIntoChunks(text), id = randomUUID();
     const hash = createHash("sha256").update(text, "utf8").digest("hex");
-    const embeddings = await this._embedTexts(chunks);
+    const embeddings = await this._embedTexts(chunks.map((chunk) => `${title.trim()}\n${chunk}`));
     this.db.exec("BEGIN IMMEDIATE");
     try {
       this.db.prepare("INSERT INTO knowledge_documents (id, owner_id, title, mime_type, content_hash, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
