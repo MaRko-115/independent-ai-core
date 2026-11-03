@@ -74,7 +74,8 @@ export function compareEvidenceClaims(capsules) {
         };
         group.values.set(valKey, value);
       }
-      const sourceUrl = canonicalSource(capsule.sourceUrl);\n      value.sources.add(sourceUrl);
+      const sourceUrl = canonicalSource(capsule.sourceUrl);
+      value.sources.add(sourceUrl);
       value.evidence.push({
         sourceUrl: canonicalSource(capsule.sourceUrl),
         title: typeof capsule.title === "string" ? capsule.title : "",
