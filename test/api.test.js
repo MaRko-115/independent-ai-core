@@ -226,7 +226,7 @@ test("valid text uploads report missing storage explicitly", async () => {
 
 test("health endpoint reports an injected embedding provider without claiming it is live", async () => {
   const store = new SQLiteStore(":memory:", "embedding-health-owner", {
-    embeddingProvider: { async embed(texts) { return texts.map(() => [1, 0]); } }
+    embeddingProvider: { model: "health-test-v1", async embed(texts) { return texts.map(() => [1, 0]); } }
   });
   try {
     const response = await worker.fetch(makeRequest("/healthz"), { STORE: store });
