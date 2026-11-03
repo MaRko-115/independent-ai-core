@@ -77,9 +77,11 @@ test("SQLite audit events are owner-scoped and bounded", () => {
 
 test("SQLite uses semantic embeddings for memory and knowledge retrieval", async () => {
   const embeddedInputs = [];
+  let embedCalls = 0;
   const embeddingProvider = {
     model: "test-embedding-v1",
     async embed(texts) {
+      embedCalls += 1;
       embeddedInputs.push(...texts);
       return texts.map((text) => /قط|الحيوان الأليف|حيوان أليف/u.test(text) ? [1, 0] : [0, 1]);
     }
@@ -104,6 +106,13 @@ test("SQLite uses semantic embeddings for memory and knowledge retrieval", async
     const knowledge = await store.searchKnowledge("أخبرني عن الحيوان الأليف");
     assert.equal(knowledge[0].document_id, document.id);
     assert.equal("embedding_json" in knowledge[0], false);
+
+    embedCalls = 0;
+    await Promise.all([
+      store.searchMemories("حيوان أليف منزلي"),
+      store.searchKnowledge("حيوان أليف منزلي")
+    ]);
+    assert.equal(embedCalls, 1);
   } finally {
     store.close();
   }
