@@ -58,3 +58,10 @@ test("Ollama embedding adapter rejects wrong response dimensions and bad inputs"
   await assert.rejects(() => provider.embed(["a", "b"]), /inconsistent dimensions/);
   await assert.rejects(() => provider.embed(" "), /non-empty strings/);
 });
+
+test("vector ranking does not expose stored embeddings in returned rows", () => {
+  const [result] = rankVectorRows([1, 0], [{ id: "private-vector", embedding: [1, 0], content: "safe" }]);
+  assert.equal(result.id, "private-vector");
+  assert.equal(result.content, "safe");
+  assert.equal("embedding" in result, false);
+});
