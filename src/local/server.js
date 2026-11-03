@@ -5,13 +5,20 @@ import { dirname, resolve } from "node:path";
 import { Readable, Writable } from "node:stream";
 import app from "../index.js";
 import { SQLiteStore } from "../storage/sqlite-store.js";
+import { OllamaEmbeddingProvider } from "../providers/ollama-embeddings.js";
 
 const token = process.env.API_BEARER_TOKEN ?? process.env.LOCAL_API_TOKEN;
 if (!token) throw new Error("Set API_BEARER_TOKEN (or LOCAL_API_TOKEN) before starting the local API.");
 
 const dbPath = resolve(process.env.LOCAL_DB_PATH ?? "./data/independent-ai-core.sqlite");
 await mkdir(dirname(dbPath), { recursive: true });
-const store = new SQLiteStore(dbPath, process.env.OWNER_SCOPE_ID ?? "local-owner");
+const embeddingModel = process.env.LOCAL_EMBEDDING_MODEL;
+const embeddingProvider = embeddingModel
+  ? new OllamaEmbeddingProvider({ model: embeddingModel, timeoutMs: 10_000 })
+  : null;
+const store = new SQLiteStore(dbPath, process.env.OWNER_SCOPE_ID ?? "local-owner", {
+  embeddingProvider
+});
 const env = {
   API_BEARER_TOKEN: token, STORE: store,
   CF_AI_MODEL: process.env.CF_AI_MODEL,
