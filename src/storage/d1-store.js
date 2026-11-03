@@ -87,9 +87,9 @@ export class D1Store {
     if (term.length < 2) return [];
     const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 20);
     const result = await this.db.prepare("SELECT id, content, tags_json, created_at, updated_at, embedding_json FROM memories WHERE owner_id = ? ORDER BY updated_at DESC LIMIT 1000").bind(this.ownerId).all();
-    const rows = (result.results ?? []).map((row) => ({
+    const rows = (result.results ?? []).map(({ tags_json, ...row }) => ({
       ...row,
-      tags: JSON.parse(row.tags_json || "[]"),
+      tags: JSON.parse(tags_json || "[]"),
       embedding: parseStoredEmbedding(row.embedding_json)
     }));
     const queryEmbedding = await this._embedText(term);
