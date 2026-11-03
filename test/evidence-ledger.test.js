@@ -62,3 +62,20 @@ test("belief revisions reject invalid states and reasons", () => {
     assert.throws(() => store.recordBeliefRevision({ subject: "x", predicate: "y", state: { ok: true }, reason: "automatic-truth" }));
   } finally { store.close(); }
 });
+
+test("belief revision lookup uses the same Arabic normalization as writes", () => {
+  const store = new SQLiteStore(":memory:", "owner-a");
+  try {
+    store.recordBeliefRevision({
+      subject: "الْعَرَبِيَّةـ",
+      predicate: "يَحْفَظُ",
+      state: { status: "saved" }
+    });
+    const revisions = store.listBeliefRevisions({
+      subject: "العربية",
+      predicate: "يحفظ"
+    });
+    assert.equal(revisions.length, 1);
+    assert.deepEqual(revisions[0].state, { status: "saved" });
+  } finally { store.close(); }
+});
