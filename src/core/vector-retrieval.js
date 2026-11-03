@@ -49,7 +49,7 @@ export function rankVectorRows(queryEmbedding, rows, {
     .sort((a, b) => b.score - a.score || a.index - b.index)
     .slice(0, cap)
     .map(({ row, score }) => {
-      const { [embeddingKey]: _embedding, embedding_json: _storedEmbedding, ...safeRow } = row;
+      const { [embeddingKey]: _embedding, embedding_json: _storedEmbedding, embedding_model: _storedModel, ...safeRow } = row;
       return {
         ...safeRow,
         relevance: Number(score.toFixed(6))
