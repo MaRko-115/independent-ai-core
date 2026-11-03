@@ -4,11 +4,15 @@
   "private": true,
   "type": "module",
   "description": "Provider-agnostic foundation for an independent AI platform.",
-  "engines": { "node": ">=22.5.0" },
-  "dependencies": { "unpdf": "1.9.1" },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "dependencies": {
+    "unpdf": "1.9.1"
+  },
   "scripts": {
     "test": "node --test",
     "start:local": "node src/local/server.js",
-    "check": "node --check src/core/agent-runner.js && node --check test/agent-runner.test.js && node --check src/index.js && node --check src/core/retrieval.js && node --check src/core/memory-retrieval.js && node --check src/core/tool-registry.js && node --check src/providers/local-openai-compatible.js && node --check test/retrieval.test.js && node --check test/tools.test.js && node --check src/auth.js && node --check src/audit.js && node --check test/auth.test.js && node --check src/http.js && node --check src/security.js && node --check src/evidence/evidence-vault.js && node --check test/evidence-analysis-reports.test.js && node --check src/core/model-registry.js && node --check src/core/task-router.js && node --check src/providers/contracts.js && node --check src/providers/cloudflare-ai.js && node --check src/providers/openai-compatible.js && node --check src/storage/d1-store.js && node --check src/storage/sqlite-store.js && node --check src/local/server.js && node --check src/knowledge/pdf.js && node --check src/core/vector-retrieval.js && node --check src/providers/ollama-embeddings.js && node --check test/vector-retrieval.test.js"
+    "check": "node --check src/core/agent-runner.js && node --check test/agent-runner.test.js && node --check src/index.js && node --check src/core/retrieval.js && node --check src/core/memory-retrieval.js && node --check src/core/tool-registry.js && node --check src/providers/local-openai-compatible.js && node --check test/retrieval.test.js && node --check test/tools.test.js && node --check src/auth.js && node --check src/audit.js && node --check test/auth.test.js && node --check src/http.js && node --check src/security.js && node --check src/evidence/evidence-vault.js && node --check test/evidence-analysis-reports.test.js && node --check src/core/model-registry.js && node --check src/core/task-router.js && node --check src/providers/contracts.js && node --check src/providers/cloudflare-ai.js && node --check src/providers/openai-compatible.js && node --check src/storage/d1-store.js && node --check src/storage/sqlite-store.js && node --check src/local/server.js && node --check src/knowledge/pdf.js && node --check src/core/vector-retrieval.js && node --check src/providers/ollama-embeddings.js && node --check test/vector-retrieval.test.js && node --check src/core/embedding-utils.js && node --check src/storage/factory.js && node --check test/sqlite-store.test.js && node --check test/storage.test.js"
   }
 }
