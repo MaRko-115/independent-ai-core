@@ -25,7 +25,7 @@ function parseTimestamp(value, field) {
   const [, year, month, day, hour, minute, second, fraction = "", zone] = match;
   const dateParts = [Number(year), Number(month), Number(day)];
   const timeParts = [Number(hour), Number(minute), Number(second)];
-  const calendar = new Date(Date.UTC(...dateParts));
+  const calendar = new Date(Date.UTC(dateParts[0], dateParts[1] - 1, dateParts[2]));
   if (calendar.getUTCFullYear() !== dateParts[0] ||
       calendar.getUTCMonth() + 1 !== dateParts[1] ||
       calendar.getUTCDate() !== dateParts[2] ||
