@@ -1,11 +1,11 @@
 import { ProviderError, validateProviderResult } from "./contracts.js";
 
-const GREETING = /^(?:hi|hello|hey|السلام عليكم|سلام|هلا|أهلًا|اهلا|مرحبا|مرحباً|صباح الخير|مساء الخير)[.!؟\\s]*$/iu;
-const HELP = /^(?:help|مساعدة|ساعدني|وش تقدر تسوي|ماذا تستطيع|كيف تستخدم)[.!؟\\s]*$/iu;
-const IDENTITY = /^(?:who are you|what are you|من أنت|من انت|وش أنت|ما هذا المشروع|ما هو هذا المشروع)[.!؟\\s]*$/iu;
-const THANKS = /^(?:thanks|thank you|شكرا|شكرًا|يعطيك العافية|مشكور)[.!؟\\s]*$/iu;
-const GOODBYE = /^(?:bye|goodbye|مع السلامة|باي|إلى اللقاء)[.!؟\\s]*$/iu;
-const SIMPLE_MATH = /^\\s*(-?\\d+(?:\\.\\d+)?)\\s*([+\\-×x*÷/])\\s*(-?\\d+(?:\\.\\d+)?)\\s*[؟?=]?\\s*$/u;
+const GREETING = /^(?:hi|hello|hey|السلام عليكم|سلام|هلا|أهلًا|اهلا|مرحبا|مرحباً|صباح الخير|مساء الخير)[.!؟\s]*$/iu;
+const HELP = /^(?:help|مساعدة|ساعدني|وش تقدر تسوي|ماذا تستطيع|كيف تستخدم)[.!؟\s]*$/iu;
+const IDENTITY = /^(?:who are you|what are you|من أنت|من انت|وش أنت|ما هذا المشروع|ما هو هذا المشروع)[.!؟\s]*$/iu;
+const THANKS = /^(?:thanks|thank you|شكرا|شكرًا|يعطيك العافية|مشكور)[.!؟\s]*$/iu;
+const GOODBYE = /^(?:bye|goodbye|مع السلامة|باي|إلى اللقاء)[.!؟\s]*$/iu;
+const SIMPLE_MATH = /^\s*(-?\d+(?:\.\d+)?)\s*([+\-×x*÷/])\s*(-?\d+(?:\.\d+)?)\s*[؟?=]?\s*$/u;
 
 function getLastUserMessage(messages) {
   if (!Array.isArray(messages)) return "";
