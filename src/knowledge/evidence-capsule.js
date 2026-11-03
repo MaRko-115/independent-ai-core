@@ -5,7 +5,7 @@ const PRIVACY = new Set(["public", "owner-private", "sensitive"]);
 const TRUST = new Set(["unverified", "community", "official", "owner-reviewed"]);
 const MAX_CLAIMS = 30;
 const MAX_TEXT = 2000;
-const ISO_WITH_ZONE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/;
+const ISO_WITH_ZONE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?(Z|[+-]\d{2}:\d{2})$/;
 
 function boundedText(value, field, max = MAX_TEXT) {
   if (typeof value !== "string" || value.trim().length === 0 || value.length > max ||
@@ -22,7 +22,7 @@ function parseTimestamp(value, field) {
   const match = value.match(ISO_WITH_ZONE);
   if (!match) throw new TypeError(field + " must be an ISO-8601 timestamp with a timezone.");
 
-  const [, year, month, day, hour, minute, second, zone] = match;
+  const [, year, month, day, hour, minute, second, fraction = "", zone] = match;
   const dateParts = [Number(year), Number(month), Number(day)];
   const timeParts = [Number(hour), Number(minute), Number(second)];
   const calendar = new Date(Date.UTC(...dateParts));
@@ -39,7 +39,11 @@ function parseTimestamp(value, field) {
       throw new TypeError(field + " contains an invalid timezone offset.");
     }
   }
-  const date = new Date(value);
+  // Preserve the fractional component in parsing, while canonicalizing to UTC.
+  const normalizedFraction = fraction ? "." + fraction.padEnd(3, "0") : "";
+  const normalized = year + "-" + month + "-" + day + "T" +
+    hour + ":" + minute + ":" + second + normalizedFraction + (zone === "Z" ? "+00:00" : zone);
+  const date = new Date(normalized);
   if (!Number.isFinite(date.getTime())) throw new TypeError(field + " must be a valid timestamp.");
   return date;
 }
@@ -131,7 +135,7 @@ export function createEvidenceCapsule(input) {
 
 export function getEvidenceFreshness(capsule, now = new Date()) {
   if (!capsule || typeof capsule !== "object") throw new TypeError("capsule is required.");
-  const currentTime = now instanceof Date ? now : new Date(now);
+  const currentTime = now instanceof Date ? now : parseTimestamp(now, "now");
   if (!Number.isFinite(currentTime.getTime())) throw new TypeError("now must be a valid date.");
   if (capsule.expiresAt !== undefined) {
     const expiry = parseTimestamp(capsule.expiresAt, "capsule.expiresAt");
