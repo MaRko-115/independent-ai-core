@@ -51,6 +51,9 @@ test("protected API methods map to distinct read and write scopes", () => {
   assert.equal(requiredScopeForRequest("/v1/memories/123", "DELETE"), "memory:write");
   assert.equal(requiredScopeForRequest("/v1/knowledge", "GET"), "knowledge:read");
   assert.equal(requiredScopeForRequest("/v1/knowledge/upload", "POST"), "knowledge:write");
+  assert.equal(requiredScopeForRequest("/v1/evidence", "GET"), "evidence:read");
+  assert.equal(requiredScopeForRequest("/v1/evidence/123", "GET"), "evidence:read");
+  assert.equal(requiredScopeForRequest("/v1/evidence", "POST"), null);
   assert.equal(requiredScopeForRequest("/v1/memories", "PUT"), null);
   assert.equal(requiredScopeForRequest("/healthz", "GET"), null);
 });
