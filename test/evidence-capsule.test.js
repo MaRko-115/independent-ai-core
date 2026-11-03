@@ -62,6 +62,29 @@ test("marks expired evidence stale and unexpired evidence fresh", () => {
   assert.throws(() => getEvidenceFreshness({ expiresAt: "not-a-date" }));
 });
 
+test("structured claims require all semantic fields and validate polarity", () => {
+  const structured = {
+    subject: "Master Smart",
+    predicate: "uses",
+    object: "SQLite",
+    polarity: "positive"
+  };
+  const capsule = createEvidenceCapsule({
+    ...valid,
+    claims: [{ text: "Master Smart uses SQLite", ...structured }]
+  });
+  assert.equal(capsule.claims[0].subject, "Master Smart");
+  assert.equal(capsule.claims[0].object, "SQLite");
+  assert.throws(() => createEvidenceCapsule({
+    ...valid,
+    claims: [{ text: "incomplete", subject: "Master Smart", predicate: "uses" }]
+  }));
+  assert.throws(() => createEvidenceCapsule({
+    ...valid,
+    claims: [{ text: "bad polarity", ...structured, polarity: "maybe" }]
+  }));
+});
+
 test("hashes text deterministically", () => {
   assert.equal(sha256Content("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 });
