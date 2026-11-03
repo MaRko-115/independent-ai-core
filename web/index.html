@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Independent AI Core — لوحة التحكم</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">MASTER SMART · LOCAL CONTROL</p>
+      <h1>مركز التحكم</h1>
+      <p class="muted">واجهة محلية لإدارة نواة الذكاء والذاكرة والمعرفة</p>
+    </div>
+    <div class="health-wrap">
+      <span id="health-dot" class="dot"></span>
+      <span id="health-label">لم يتم فحص الاتصال</span>
+      <button id="refresh-health" class="button button-quiet" type="button">فحص</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="panel connection-panel">
+      <div class="section-heading">
+        <div><p class="eyebrow">PRIVATE ACCESS</p><h2>الاتصال المحلي</h2></div>
+        <span class="tag">على هذا الجهاز</span>
+      </div>
+      <p class="muted">أدخل رمز LOCAL_API_TOKEN الذي شغّلت به الخادم. يُحفظ في ذاكرة جلسة المتصفح فقط، ولا يُرسل إلا إلى هذا الخادم المحلي.</p>
+      <div class="token-row">
+        <input id="api-token" type="password" autocomplete="off" placeholder="رمز الوصول المحلي" aria-label="رمز الوصول المحلي">
+        <button id="connect" class="button" type="button">اتصال</button>
+        <button id="disconnect" class="button button-quiet" type="button">مسح</button>
+      </div>
+      <p id="connection-note" class="note" role="status">الخادم المحلي لا يقبل اتصالات من الإنترنت؛ هذه الصفحة تعمل على نفس الجهاز.</p>
+      <div class="capabilities">
+        <div><span class="muted">المزودات</span><strong id="providers">غير مفحوصة</strong></div>
+        <div><span class="muted">توليد النموذج</span><strong id="inference">غير معروف</strong></div>
+        <div><span class="muted">الذاكرة الدائمة</span><strong id="persistence">غير معروفة</strong></div>
+        <div><span class="muted">البحث الدلالي</span><strong id="semantic">غير متاح حالياً</strong></div>
+      </div>
+    </section>
+
+    <nav class="tabs" aria-label="أقسام المنصة">
+      <button class="tab active" data-tab="chat" type="button">المحادثة</button>
+      <button class="tab" data-tab="memories" type="button">الذاكرة</button>
+      <button class="tab" data-tab="knowledge" type="button">المعرفة والملفات</button>
+    </nav>
+
+    <section id="tab-chat" class="panel tab-panel">
+      <div class="section-heading"><div><p class="eyebrow">CHAT ENGINE</p><h2>اختبار المحادثة</h2></div><span class="tag">يتطلب مزود نموذج</span></div>
+      <div id="chat-log" class="chat-log" aria-live="polite"><p class="empty">ابدأ رسالة لاختبار اتصال المحادثة. إذا لم يوجد مزود مضبوط فسيعرض النظام ذلك بوضوح.</p></div>
+      <form id="chat-form" class="composer">
+        <textarea id="chat-message" rows="2" maxlength="12000" placeholder="اكتب رسالة..." required></textarea>
+        <button class="button" type="submit">إرسال</button>
+      </form>
+      <p id="chat-note" class="note">لا يوجد نموذج لغوي مضمّن في المستودع حالياً؛ المحادثة التوليدية تحتاج مزوداً مضبوطاً.</p>
+    </section>
+
+    <section id="tab-memories" class="panel tab-panel hidden">
+      <div class="section-heading"><div><p class="eyebrow">OWNER MEMORY</p><h2>الذاكرة</h2></div><span class="tag">SQLite محلي</span></div>
+      <form id="memory-form" class="stack">
+        <label for="memory-content">حفظ ذكرى صريحة</label>
+        <textarea id="memory-content" rows="3" maxlength="4000" placeholder="اكتب معلومة تريد حفظها..." required></textarea>
+        <div class="inline-fields">
+          <input id="memory-tags" type="text" placeholder="وسوم اختيارية، افصل بينها بفاصلة">
+          <button class="button" type="submit">حفظ</button>
+        </div>
+      </form>
+      <div class="search-row"><input id="memory-query" type="search" placeholder="ابحث داخل الذكريات حرفياً"><button id="memory-search" class="button button-quiet" type="button">بحث</button></div>
+      <div id="memory-results" class="result-list"><p class="empty">اكتب كلمة بحث لعرض الذكريات المطابقة.</p></div>
+    </section>
+
+    <section id="tab-knowledge" class="panel tab-panel hidden">
+      <div class="section-heading"><div><p class="eyebrow">KNOWLEDGE STORE</p><h2>المعرفة والملفات النصية</h2></div><span class="tag">بحث حرفي حالياً</span></div>
+      <form id="knowledge-form" class="stack">
+        <label for="document-title">إضافة ملف نصي أو Markdown</label>
+        <input id="document-title" type="text" maxlength="200" placeholder="عنوان المرجع" required>
+        <input id="document-file" type="file" accept=".txt,.md,text/plain,text/markdown" required>
+        <button class="button" type="submit">استيراد إلى المعرفة</button>
+      </form>
+      <div class="search-row"><input id="knowledge-query" type="search" placeholder="ابحث داخل النصوص"><button id="knowledge-search" class="button button-quiet" type="button">بحث</button><button id="knowledge-list" class="button button-quiet" type="button">كل الملفات</button></div>
+      <div id="knowledge-results" class="result-list"><p class="empty">أضف ملفاً نصياً أو اعرض الملفات المحفوظة.</p></div>
+      <p class="note">هذه النسخة لا تنفذ OCR ولا البحث الدلالي، ولا تحتفظ بملف PDF الأصلي. دعم PDF غير مفعّل في التشغيل المحلي الحالي.</p>
+    </section>
+
+    <footer class="footer">نسخة محلية أولية · لا توجد استضافة عامة أو مزود ذكاء اصطناعي مفعّل تلقائياً.</footer>
+  </main>
+</body>
+</html>
