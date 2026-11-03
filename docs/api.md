@@ -31,3 +31,12 @@ With configured D1 and the migration applied, the service reads up to 12 recent 
 - `DELETE /v1/knowledge/:id`: delete a document and its chunks (requires D1 foreign-key cascade).
 
 Memory and knowledge endpoints return 503 when D1 is not configured. This code has not been deployed or tested against a live D1 database. The current shared bearer token is single-owner bootstrap authentication, not suitable for a public multi-user service.
+
+
+## Local app message bridge
+
+- `POST /v1/bridge/message` accepts an authenticated message from a companion app.
+- Request JSON: `{ "message": "…", "sender": "master-smart", "message_id": "optional-client-id" }`.
+- The message is limited to 4,000 characters. The response confirms receipt and echoes the exact message with a generated or supplied message ID.
+- This endpoint is a transport/handshake only. It does not generate an AI answer, persist messages, or enable background synchronization.
+- Keep the endpoint bound to loopback for same-device use. Never expose the bearer token or this unauthenticated HTTP transport on an untrusted network.
