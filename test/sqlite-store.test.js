@@ -12,34 +12,34 @@ test("SQLite persists exchanges and returns history oldest first", () => {
   } finally { store.close(); }
 });
 
-test("SQLite memory search and deletion are owner-scoped", () => {
+test("SQLite memory search and deletion are owner-scoped", async () => {
   const a = new SQLiteStore(":memory:", "owner-a"), b = new SQLiteStore(":memory:", "owner-b");
   try {
-    const item = a.addMemory("Remember the local project", ["project"]);
-    assert.equal(a.searchMemories("LOCAL")[0].id, item.id);
+    const item = await a.addMemory("Remember the local project", ["project"]);
+    assert.equal((await a.searchMemories("LOCAL"))[0].id, item.id);
     assert.deepEqual(b.searchMemories("local"), []);
     assert.equal(b.deleteMemory(item.id), false);
     assert.equal(a.deleteMemory(item.id), true);
   } finally { a.close(); b.close(); }
 });
 
-test("SQLite indexes knowledge and cascades document deletion", () => {
+test("SQLite indexes knowledge and cascades document deletion", async () => {
   const store = new SQLiteStore(":memory:", "owner-k");
   try {
-    const doc = store.addTextDocument({ title: "Local notes", text: "The independent core uses SQLite for local persistence." });
-    assert.equal(store.searchKnowledge("SQLite")[0].document_id, doc.id);
+    const doc = await store.addTextDocument({ title: "Local notes", text: "The independent core uses SQLite for local persistence." });
+    assert.equal((await store.searchKnowledge("SQLite"))[0].document_id, doc.id);
     assert.equal(store.listDocuments()[0].title, "Local notes");
     assert.equal(store.deleteDocument(doc.id), true);
-    assert.deepEqual(store.searchKnowledge("SQLite"), []);
+    assert.deepEqual(await store.searchKnowledge("SQLite"), []);
     assert.deepEqual(store.listDocuments(), []);
   } finally { store.close(); }
 });
 
-test("SQLite validates memory and text documents", () => {
+test("SQLite validates memory and text documents", async () => {
   const store = new SQLiteStore(":memory:");
   try {
-    assert.throws(() => store.addMemory(" "), /Invalid memory/);
-    assert.throws(() => store.addTextDocument({ title: "Blank", text: " " }), /non-empty/);
+    await assert.rejects(() => store.addMemory(" "), /Invalid memory/);
+    await assert.rejects(() => store.addTextDocument({ title: "Blank", text: " " }), /non-empty/);
   } finally { store.close(); }
 });
 
@@ -73,4 +73,48 @@ test("SQLite audit events are owner-scoped and bounded", () => {
       metadata: { method: "GET", route: "/v1/memories", requestId: "x".repeat(81) }
     }), /request id/);
   } finally { a.close(); b.close(); }
+});
+
+test("SQLite uses semantic embeddings for memory and knowledge retrieval", async () => {
+  const embeddingProvider = {
+    async embed(texts) {
+      return texts.map((text) => /قط|الحيوان الأليف|حيوان أليف/u.test(text) ? [1, 0] : [0, 1]);
+    }
+  };
+  const store = new SQLiteStore(":memory:", "semantic-owner", { embeddingProvider });
+  try {
+    const memory = await store.addMemory("أربي قطة في المنزل", ["حيوانات"]);
+    const memories = await store.searchMemories("ما الحيوان الأليف الذي أربيه؟");
+    assert.equal(memories[0].id, memory.id);
+    assert.equal("embedding" in memories[0], false);
+    assert.equal("embedding_json" in memories[0], false);
+
+    const document = await store.addTextDocument({
+      title: "ملاحظات الحيوانات",
+      text: "القطة حيوان أليف يعيش غالبًا مع الإنسان."
+    });
+    const knowledge = await store.searchKnowledge("أخبرني عن الحيوان الأليف");
+    assert.equal(knowledge[0].document_id, document.id);
+    assert.equal("embedding_json" in knowledge[0], false);
+  } finally {
+    store.close();
+  }
+});
+
+test("SQLite vector schema migration is safe when an existing database is reopened", async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const directory = mkdtempSync(join(tmpdir(), "independent-ai-core-"));
+  const databasePath = join(directory, "core.sqlite");
+  try {
+    const first = new SQLiteStore(databasePath, "migration-owner");
+    await first.addMemory("A persistent memory");
+    first.close();
+    const second = new SQLiteStore(databasePath, "migration-owner");
+    assert.equal((await second.searchMemories("persistent")).length, 1);
+    second.close();
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
