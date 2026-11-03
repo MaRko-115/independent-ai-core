@@ -121,17 +121,21 @@ async function route(request, env) {
 
   const isMemoryPath = url.pathname === "/v1/memories" || url.pathname.startsWith("/v1/memories/");
   const isKnowledgePath = url.pathname === "/v1/knowledge" || url.pathname.startsWith("/v1/knowledge/");
-  if (url.pathname === "/v1/chat" || isMemoryPath || isKnowledgePath) {
+  const isEvidencePath = url.pathname === "/v1/evidence" || url.pathname.startsWith("/v1/evidence/");
+  if (url.pathname === "/v1/chat" || isMemoryPath || isKnowledgePath || isEvidencePath) {
     if (url.pathname === "/v1/chat" && request.method !== "POST") {
       return jsonResponse({ error: { code: "method_not_allowed", message: "Use POST for this endpoint." } }, 405, { allow: "POST, OPTIONS" });
     }
     if ((isMemoryPath || isKnowledgePath) && !["GET", "POST", "DELETE"].includes(request.method)) {
       return jsonResponse({ error: { code: "method_not_allowed", message: "Use GET, POST, or DELETE for this endpoint." } }, 405);
     }
+    if (isEvidencePath && request.method !== "GET") {
+      return jsonResponse({ error: { code: "method_not_allowed", message: "Evidence endpoints are read-only." } }, 405, { allow: "GET, OPTIONS" });
+    }
 
     const authentication = await authenticateOwner(request, env);
-    const auditRoute = isMemoryPath ? "/v1/memories" : isKnowledgePath ? "/v1/knowledge" : "/v1/chat";
-    const auditResource = isMemoryPath ? "memories" : isKnowledgePath ? "knowledge" : "chat";
+    const auditRoute = isEvidencePath ? "/v1/evidence" : isMemoryPath ? "/v1/memories" : isKnowledgePath ? "/v1/knowledge" : "/v1/chat";
+    const auditResource = isEvidencePath ? "evidence" : isMemoryPath ? "memories" : isKnowledgePath ? "knowledge" : "chat";
     if (authentication.status === "not_configured") {
       await writeAuditEvent(env.STORE, {
         actorId: "anonymous", action: "auth.denied", resource: "api", outcome: "denied",
@@ -186,6 +190,52 @@ async function route(request, env) {
       actorId: "owner", action: "auth.accepted", resource: auditResource, outcome: "accepted",
       metadata: { method: request.method, route: auditRoute, credentialVersion: authentication.credentialVersion }
     });
+
+    if (isEvidencePath) {
+      if (!store) return jsonResponse({ error: { code: "storage_not_configured", message: "Configure persistent storage before reading evidence." } }, 503);
+      if (url.pathname === "/v1/evidence") {
+        const privacy = url.searchParams.get("privacy") ?? "public";
+        if (!["public", "owner-private", "sensitive"].includes(privacy)) {
+          return jsonResponse({ error: { code: "invalid_privacy_filter", message: "privacy must be public, owner-private, or sensitive." } }, 400);
+        }
+        const rawLimit = url.searchParams.get("limit");
+        const limit = rawLimit === null ? 25 : Number(rawLimit);
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+          return jsonResponse({ error: { code: "invalid_limit", message: "limit must be an integer from 1 to 100." } }, 400);
+        }
+        try {
+          const capsules = store.listEvidenceCapsules({ limit, privacy });
+          return jsonResponse({
+            capsules: capsules.map((item) => ({
+              id: item.id,
+              capsule: item.capsule,
+              created_at: item.created_at
+            })),
+            privacy,
+            limit
+          });
+        } catch {
+          return jsonResponse({ error: { code: "evidence_list_failed", message: "Evidence could not be listed." } }, 503);
+        }
+      }
+      const evidenceId = url.pathname.slice("/v1/evidence/".length);
+      if (!evidenceId || evidenceId.includes("/") || evidenceId.length > 128) {
+        return jsonResponse({ error: { code: "invalid_evidence_id", message: "A single evidence id is required." } }, 400);
+      }
+      try {
+        const item = store.getEvidenceCapsule(evidenceId);
+        if (!item || item.capsule.privacy !== (url.searchParams.get("privacy") ?? "public")) {
+          return jsonResponse({ error: { code: "evidence_not_found", message: "Evidence not found for the requested privacy scope." } }, 404);
+        }
+        return jsonResponse({
+          id: item.id,
+          capsule: item.capsule,
+          created_at: item.created_at
+        });
+      } catch {
+        return jsonResponse({ error: { code: "evidence_read_failed", message: "Evidence could not be read." } }, 503);
+      }
+    }
 
     if (isKnowledgePath) {
       if (url.pathname === "/v1/knowledge/upload" && request.method === "POST") {
