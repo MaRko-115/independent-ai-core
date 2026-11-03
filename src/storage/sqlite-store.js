@@ -5,20 +5,33 @@ import { splitTextIntoChunks } from "./d1-store.js";
 import { validateAuditEvent } from "../audit.js";
 import { rankKnowledgeChunks } from "../core/retrieval.js";
 import { rankMemoryRows } from "../core/memory-retrieval.js";
+import { rankVectorRows } from "../core/vector-retrieval.js";
+import { createEmbedding, createEmbeddings, parseStoredEmbedding } from "../core/embedding-utils.js";
 
 const SCHEMA = [
   readFileSync(new URL("../../migrations/0001_memory.sql", import.meta.url), "utf8"),
-  readFileSync(new URL("../../migrations/0002_security_audit.sql", import.meta.url), "utf8")
+  readFileSync(new URL("../../migrations/0002_security_audit.sql", import.meta.url), "utf8"),
+  readFileSync(new URL("../../migrations/0003_vector_embeddings.sql", import.meta.url), "utf8")
 ].join("\n");
 
 export class SQLiteStore {
-  constructor(path = ":memory:", ownerId = "local-owner") {
+  constructor(path = ":memory:", ownerId = "local-owner", { embeddingProvider = null } = {}) {
     if (typeof path !== "string" || !path.trim()) throw new TypeError("SQLite database path is required");
     if (typeof ownerId !== "string" || !ownerId.trim() || ownerId.length > 128) throw new TypeError("Invalid owner scope");
+    if (embeddingProvider !== null && typeof embeddingProvider.embed !== "function") throw new TypeError("Invalid embedding provider");
     this.ownerId = ownerId;
+    this.embeddingProvider = embeddingProvider;
     this.db = new DatabaseSync(path);
     this.db.exec("PRAGMA foreign_keys = ON");
     this.db.exec(SCHEMA);
+  }
+
+  async _embedText(text) {
+    return createEmbedding(this.embeddingProvider, text);
+  }
+
+  async _embedTexts(texts) {
+    return createEmbeddings(this.embeddingProvider, texts);
   }
   close() { this.db.close(); }
 
@@ -62,21 +75,30 @@ export class SQLiteStore {
     }
   }
 
-  addMemory(content, tags = [], now = new Date().toISOString()) {
+  async addMemory(content, tags = [], now = new Date().toISOString()) {
     if (typeof content !== "string" || !content.trim() || content.length > 4000) throw new TypeError("Invalid memory content");
     if (!Array.isArray(tags) || tags.length > 10 || tags.some((tag) => typeof tag !== "string" || tag.length > 40)) throw new TypeError("Invalid memory tags");
     const id = randomUUID(), trimmed = content.trim();
-    this.db.prepare("INSERT INTO memories (id, owner_id, content, tags_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(id, this.ownerId, trimmed, JSON.stringify(tags), now, now);
+    const embedding = await this._embedText(trimmed);
+    this.db.prepare("INSERT INTO memories (id, owner_id, content, tags_json, created_at, updated_at, embedding_json) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(id, this.ownerId, trimmed, JSON.stringify(tags), now, now, embedding ? JSON.stringify(embedding) : null);
     return { id, content: trimmed, tags, created_at: now };
   }
 
-  searchMemories(query, limit = 10) {
+  async searchMemories(query, limit = 10) {
     const term = String(query ?? "").trim().slice(0, 200);
     if (term.length < 2) return [];
     const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 20);
-    const rows = this.db.prepare("SELECT id, content, tags_json, created_at, updated_at FROM memories WHERE owner_id = ? ORDER BY updated_at DESC LIMIT 1000")
-      .all(this.ownerId).map((row) => ({ ...row, tags: JSON.parse(row.tags_json || "[]") }));
+    const rows = this.db.prepare("SELECT id, content, tags_json, created_at, updated_at, embedding_json FROM memories WHERE owner_id = ? ORDER BY updated_at DESC LIMIT 1000")
+      .all(this.ownerId).map((row) => ({
+        ...row,
+        tags: JSON.parse(row.tags_json || "[]"),
+        embedding: parseStoredEmbedding(row.embedding_json)
+      }));
+    const queryEmbedding = await this._embedText(term);
+    if (queryEmbedding && rows.some((row) => row.embedding)) {
+      return rankVectorRows(queryEmbedding, rows, { limit: safeLimit });
+    }
     return rankMemoryRows(term, rows, safeLimit);
   }
 
@@ -84,17 +106,18 @@ export class SQLiteStore {
     return this.db.prepare("DELETE FROM memories WHERE owner_id = ? AND id = ?").run(this.ownerId, id).changes > 0;
   }
 
-  addTextDocument({ title, text, mimeType = "text/plain", now = new Date().toISOString() }) {
+  async addTextDocument({ title, text, mimeType = "text/plain", now = new Date().toISOString() }) {
     if (typeof title !== "string" || !title.trim() || title.length > 200) throw new TypeError("Document title must be 1–200 characters.");
     if (typeof mimeType !== "string" || mimeType.length > 100) throw new TypeError("Invalid MIME type.");
     const chunks = splitTextIntoChunks(text), id = randomUUID();
     const hash = createHash("sha256").update(text, "utf8").digest("hex");
+    const embeddings = await this._embedTexts(chunks);
     this.db.exec("BEGIN IMMEDIATE");
     try {
       this.db.prepare("INSERT INTO knowledge_documents (id, owner_id, title, mime_type, content_hash, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
         .run(id, this.ownerId, title.trim(), mimeType, hash, "indexed", now, now);
-      const insert = this.db.prepare("INSERT INTO knowledge_chunks (id, owner_id, document_id, chunk_index, content, created_at) VALUES (?, ?, ?, ?, ?, ?)");
-      chunks.forEach((chunk, index) => insert.run(randomUUID(), this.ownerId, id, index, chunk, now));
+      const insert = this.db.prepare("INSERT INTO knowledge_chunks (id, owner_id, document_id, chunk_index, content, created_at, embedding_json) VALUES (?, ?, ?, ?, ?, ?, ?)");
+      chunks.forEach((chunk, index) => insert.run(randomUUID(), this.ownerId, id, index, chunk, now, embeddings[index] ? JSON.stringify(embeddings[index]) : null));
       this.db.exec("COMMIT");
     } catch (error) {
       this.db.exec("ROLLBACK");
@@ -103,12 +126,19 @@ export class SQLiteStore {
     return { id, title: title.trim(), mime_type: mimeType, chunks: chunks.length, content_hash: hash, created_at: now };
   }
 
-  searchKnowledge(query, limit = 8) {
+  async searchKnowledge(query, limit = 8) {
     const term = query.trim().slice(0, 200);
     if (term.length < 2) return [];
     const safeLimit = Math.min(Math.max(Number(limit) || 8, 1), 20);
-    const rows = this.db.prepare("SELECT d.id AS document_id, d.title, c.chunk_index, c.content FROM knowledge_chunks c JOIN knowledge_documents d ON d.id = c.document_id AND d.owner_id = c.owner_id WHERE c.owner_id = ? ORDER BY d.updated_at DESC, c.chunk_index ASC LIMIT 2000")
-      .all(this.ownerId);
+    const rows = this.db.prepare("SELECT d.id AS document_id, d.title, c.chunk_index, c.content, c.embedding_json FROM knowledge_chunks c JOIN knowledge_documents d ON d.id = c.document_id AND d.owner_id = c.owner_id WHERE c.owner_id = ? ORDER BY d.updated_at DESC, c.chunk_index ASC LIMIT 2000")
+      .all(this.ownerId).map((row) => ({
+        ...row,
+        embedding: parseStoredEmbedding(row.embedding_json)
+      }));
+    const queryEmbedding = await this._embedText(term);
+    if (queryEmbedding && rows.some((row) => row.embedding)) {
+      return rankVectorRows(queryEmbedding, rows, { limit: safeLimit });
+    }
     return rankKnowledgeChunks(term, rows, safeLimit);
   }
 
