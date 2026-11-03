@@ -4,10 +4,12 @@
  * Callers provide vectors from a trusted embedding provider and owner-scoped rows.
  */
 
-function validVector(value) {
+export function isValidEmbedding(value) {
   return Array.isArray(value) && value.length > 0 && value.length <= 8192 &&
     value.every((item) => typeof item === "number" && Number.isFinite(item));
 }
+
+const validVector = isValidEmbedding;
 
 export function cosineSimilarity(left, right) {
   if (!validVector(left) || !validVector(right) || left.length !== right.length) {
@@ -47,7 +49,7 @@ export function rankVectorRows(queryEmbedding, rows, {
     .sort((a, b) => b.score - a.score || a.index - b.index)
     .slice(0, cap)
     .map(({ row, score }) => {
-      const { [embeddingKey]: _embedding, ...safeRow } = row;
+      const { [embeddingKey]: _embedding, embedding_json: _storedEmbedding, ...safeRow } = row;
       return {
         ...safeRow,
         relevance: Number(score.toFixed(6))
