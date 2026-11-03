@@ -128,11 +128,14 @@ test("D1 persists and retrieves semantic memory embeddings without returning vec
 
   const searchDb = makeDb([
     { id: "semantic-memory", content: "أربي قطة في المنزل", tags_json: "[]",
-      created_at: "2026-01-01", updated_at: "2026-01-01", embedding_json: "[1,0,0]" }
+      created_at: "2026-01-01", updated_at: "2026-01-01", embedding_json: "[1,0,0]" },
+    { id: "legacy-memory", content: "أحتفظ بهذا الحيوان الأليف في البيت", tags_json: "[]",
+      created_at: "2025-01-01", updated_at: "2025-01-01", embedding_json: null }
   ]);
   const results = await new D1Store(searchDb, "owner-semantic", { embeddingProvider: provider })
     .searchMemories("ما الحيوان الأليف؟");
   assert.equal(results[0].id, "semantic-memory");
+  assert.equal(results.some((row) => row.id === "legacy-memory"), true);
   assert.equal("embedding" in results[0], false);
   assert.equal("embedding_json" in results[0], false);
 });
