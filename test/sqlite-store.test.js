@@ -17,7 +17,7 @@ test("SQLite memory search and deletion are owner-scoped", async () => {
   try {
     const item = await a.addMemory("Remember the local project", ["project"]);
     assert.equal((await a.searchMemories("LOCAL"))[0].id, item.id);
-    assert.deepEqual(b.searchMemories("local"), []);
+    assert.deepEqual(await b.searchMemories("local"), []);
     assert.equal(b.deleteMemory(item.id), false);
     assert.equal(a.deleteMemory(item.id), true);
   } finally { a.close(); b.close(); }
@@ -84,8 +84,11 @@ test("SQLite uses semantic embeddings for memory and knowledge retrieval", async
   const store = new SQLiteStore(":memory:", "semantic-owner", { embeddingProvider });
   try {
     const memory = await store.addMemory("أربي قطة في المنزل", ["حيوانات"]);
+    store.db.prepare("INSERT INTO memories (id, owner_id, content, tags_json, created_at, updated_at, embedding_json) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run("legacy-memory", "semantic-owner", "أحتفظ بهذا الحيوان الأليف في البيت", "[]", "2026-01-01", "2026-01-01", null);
     const memories = await store.searchMemories("ما الحيوان الأليف الذي أربيه؟");
     assert.equal(memories[0].id, memory.id);
+    assert.equal(memories.some((item) => item.id === "legacy-memory"), true);
     assert.equal("embedding" in memories[0], false);
     assert.equal("embedding_json" in memories[0], false);
 
