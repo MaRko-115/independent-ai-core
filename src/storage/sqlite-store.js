@@ -10,8 +10,7 @@ import { createEmbedding, createEmbeddings, parseStoredEmbedding } from "../core
 
 const SCHEMA = [
   readFileSync(new URL("../../migrations/0001_memory.sql", import.meta.url), "utf8"),
-  readFileSync(new URL("../../migrations/0002_security_audit.sql", import.meta.url), "utf8"),
-  readFileSync(new URL("../../migrations/0003_vector_embeddings.sql", import.meta.url), "utf8")
+  readFileSync(new URL("../../migrations/0002_security_audit.sql", import.meta.url), "utf8")
 ].join("\n");
 
 export class SQLiteStore {
@@ -24,6 +23,14 @@ export class SQLiteStore {
     this.db = new DatabaseSync(path);
     this.db.exec("PRAGMA foreign_keys = ON");
     this.db.exec(SCHEMA);
+    // SQLite has no portable ADD COLUMN IF NOT EXISTS syntax; inspect each
+    // known table so both old and already-upgraded databases start safely.
+    for (const table of ["memories", "knowledge_chunks"]) {
+      const columns = this.db.prepare(`PRAGMA table_info(${table})`).all();
+      if (!columns.some((column) => column.name === "embedding_json")) {
+        this.db.exec(`ALTER TABLE ${table} ADD COLUMN embedding_json TEXT`);
+      }
+    }
   }
 
   async _embedText(text) {
