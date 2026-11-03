@@ -218,13 +218,17 @@ async function route(request, env) {
           return jsonResponse({ error: { code: "evidence_list_failed", message: "Evidence could not be listed." } }, 503);
         }
       }
+      const requestedPrivacy = url.searchParams.get("privacy") ?? "public";
+      if (!["public", "owner-private", "sensitive"].includes(requestedPrivacy)) {
+        return jsonResponse({ error: { code: "invalid_privacy_filter", message: "privacy must be public, owner-private, or sensitive." } }, 400);
+      }
       const evidenceId = url.pathname.slice("/v1/evidence/".length);
       if (!evidenceId || evidenceId.includes("/") || evidenceId.length > 128) {
         return jsonResponse({ error: { code: "invalid_evidence_id", message: "A single evidence id is required." } }, 400);
       }
       try {
         const item = store.getEvidenceCapsule(evidenceId);
-        if (!item || item.capsule.privacy !== (url.searchParams.get("privacy") ?? "public")) {
+        if (!item || item.capsule.privacy !== requestedPrivacy) {
           return jsonResponse({ error: { code: "evidence_not_found", message: "Evidence not found for the requested privacy scope." } }, 404);
         }
         return jsonResponse({
