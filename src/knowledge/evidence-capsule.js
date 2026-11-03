@@ -1,0 +1,117 @@
+import { createHash } from "node:crypto";
+
+const SHA256 = /^[a-f0-9]{64}$/i;
+const PRIVACY = new Set(["public", "owner-private", "sensitive"]);
+const TRUST = new Set(["unverified", "community", "official", "owner-reviewed"]);
+const MAX_CLAIMS = 30;
+const MAX_TEXT = 2000;
+
+function boundedText(value, field, max = MAX_TEXT) {
+  if (typeof value !== "string" || value.trim().length === 0 || value.length > max ||
+      /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(value)) {
+    throw new TypeError(field + " must be bounded plain text.");
+  }
+  return value.trim();
+}
+
+function canonicalHttpUrl(value) {
+  if (typeof value !== "string" || value.length > 2048) {
+    throw new TypeError("sourceUrl must be a bounded HTTP(S) URL.");
+  }
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new TypeError("sourceUrl must be a valid URL.");
+  }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+    throw new TypeError("sourceUrl must use HTTP(S) and must not contain credentials.");
+  }
+  url.hash = "";
+  return url.toString();
+}
+
+function normalizeClaim(claim, index) {
+  if (!claim || typeof claim !== "object" || Array.isArray(claim)) {
+    throw new TypeError("claims[" + index + "] must be an object.");
+  }
+  const allowed = new Set(["text", "anchor", "confidence"]);
+  if (Object.keys(claim).some((key) => !allowed.has(key))) {
+    throw new TypeError("claims[" + index + "] contains unsupported fields.");
+  }
+  const result = { text: boundedText(claim.text, "claim.text", 1000) };
+  if (claim.anchor !== undefined) result.anchor = boundedText(claim.anchor, "claim.anchor", 500);
+  if (claim.confidence !== undefined) {
+    if (!Number.isFinite(claim.confidence) || claim.confidence < 0 || claim.confidence > 1) {
+      throw new TypeError("claim.confidence must be between 0 and 1.");
+    }
+    result.confidence = claim.confidence;
+  }
+  return result;
+}
+
+export function createEvidenceCapsule(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new TypeError("Evidence capsule input must be an object.");
+  }
+  const allowed = new Set([
+    "sourceUrl", "retrievedAt", "contentSha256", "title", "claims",
+    "privacy", "trust", "expiresAt", "ownerApproved"
+  ]);
+  if (Object.keys(input).some((key) => !allowed.has(key))) {
+    throw new TypeError("Evidence capsule contains unsupported fields.");
+  }
+
+  const sourceUrl = canonicalHttpUrl(input.sourceUrl);
+  const retrievedAt = new Date(input.retrievedAt);
+  if (typeof input.retrievedAt !== "string" || !Number.isFinite(retrievedAt.getTime())) {
+    throw new TypeError("retrievedAt must be a valid timestamp.");
+  }
+  if (typeof input.contentSha256 !== "string" || !SHA256.test(input.contentSha256)) {
+    throw new TypeError("contentSha256 must be a SHA-256 hex digest.");
+  }
+  if (!Array.isArray(input.claims) || input.claims.length > MAX_CLAIMS) {
+    throw new TypeError("claims must contain at most 30 items.");
+  }
+  if (!PRIVACY.has(input.privacy) || !TRUST.has(input.trust)) {
+    throw new TypeError("privacy or trust classification is invalid.");
+  }
+  if (input.ownerApproved !== undefined && typeof input.ownerApproved !== "boolean") {
+    throw new TypeError("ownerApproved must be boolean.");
+  }
+
+  const capsule = {
+    schemaVersion: 1,
+    sourceUrl,
+    retrievedAt: retrievedAt.toISOString(),
+    contentSha256: input.contentSha256.toLowerCase(),
+    title: boundedText(input.title, "title", 300),
+    claims: input.claims.map(normalizeClaim),
+    privacy: input.privacy,
+    trust: input.trust,
+    ownerApproved: input.ownerApproved === true
+  };
+
+  if (input.expiresAt !== undefined) {
+    const expiresAt = new Date(input.expiresAt);
+    if (typeof input.expiresAt !== "string" || !Number.isFinite(expiresAt.getTime()) ||
+        expiresAt.getTime() <= retrievedAt.getTime()) {
+      throw new TypeError("expiresAt must be later than retrievedAt.");
+    }
+    capsule.expiresAt = expiresAt.toISOString();
+  }
+  return Object.freeze(capsule);
+}
+
+export function getEvidenceFreshness(capsule, now = new Date()) {
+  if (!capsule || typeof capsule !== "object") throw new TypeError("capsule is required.");
+  if (capsule.expiresAt && Date.parse(capsule.expiresAt) <= new Date(now).getTime()) return "stale";
+  return "fresh";
+}
+
+export function sha256Content(content) {
+  if (!(typeof content === "string" || content instanceof Uint8Array)) {
+    throw new TypeError("content must be text or bytes.");
+  }
+  return createHash("sha256").update(content).digest("hex");
+}
