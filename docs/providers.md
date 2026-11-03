@@ -8,7 +8,7 @@ The core uses a small provider contract:
 - `capabilities`: supported task types such as `chat` or `text`.
 - `isAvailable()`: local configuration check; it does not guarantee remote uptime.
 - `generate({ messages, temperature, task, tools })`: returns normalized text, model and optional usage; tool calls are returned when supported.
-- Embedding providers use a separate `embed(texts)` interface and return one finite numeric vector per input.
+- Embedding providers use a separate `embed(texts)` interface, return one finite numeric vector per input, and expose a stable `id` or `model` identity so incompatible vector spaces are never compared.
 
 Providers are registered in `ModelRegistry`. The registry filters by task capability and can put a requested provider first. `TaskRouter` attempts candidates in order and moves to the next provider only for failures marked retryable. Tool capability is handled separately from embedding capability.
 
