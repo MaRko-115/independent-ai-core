@@ -35,6 +35,22 @@ test("rejects unsupported fields, invalid digest, and excessive claims", () => {
   assert.throws(() => createEvidenceCapsule({ ...valid, claims: Array(31).fill({ text: "claim" }) }));
 });
 
+test("rejects timestamps without timezone and impossible dates", () => {
+  assert.throws(() => createEvidenceCapsule({ ...valid, retrievedAt: "2026-11-03T10:00:00" }));
+  assert.throws(() => createEvidenceCapsule({ ...valid, retrievedAt: "2026-02-30T10:00:00Z" }));
+  assert.throws(() => createEvidenceCapsule({ ...valid, retrievedAt: "2026-11-03T25:00:00Z" }));
+  assert.throws(() => createEvidenceCapsule({ ...valid, retrievedAt: "2026-11-03T10:00:00+25:00" }));
+});
+
+test("capsule and nested claims are immutable snapshots", () => {
+  const capsule = createEvidenceCapsule(valid);
+  assert.throws(() => { capsule.title = "mutated"; }, TypeError);
+  assert.throws(() => { capsule.claims[0].text = "mutated"; }, TypeError);
+  assert.throws(() => { capsule.claims.push({ text: "extra" }); }, TypeError);
+  assert.equal(capsule.title, "Example guide");
+  assert.equal(capsule.claims[0].text, "A source-backed claim");
+});
+
 test("marks expired evidence stale and unexpired evidence fresh", () => {
   const capsule = createEvidenceCapsule({
     ...valid,
@@ -42,6 +58,8 @@ test("marks expired evidence stale and unexpired evidence fresh", () => {
   });
   assert.equal(getEvidenceFreshness(capsule, "2026-11-03T12:00:00.000Z"), "fresh");
   assert.equal(getEvidenceFreshness(capsule, "2026-11-05T12:00:00.000Z"), "stale");
+  assert.throws(() => getEvidenceFreshness(capsule, "not-a-date"));
+  assert.throws(() => getEvidenceFreshness({ expiresAt: "not-a-date" }));
 });
 
 test("hashes text deterministically", () => {
