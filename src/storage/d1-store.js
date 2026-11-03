@@ -85,8 +85,8 @@ export class D1Store {
     if (typeof content !== "string" || !content.trim() || content.length > 4000) throw new TypeError("Invalid memory content");
     if (!Array.isArray(tags) || tags.length > 10 || tags.some((tag) => typeof tag !== "string" || tag.length > 40)) throw new TypeError("Invalid memory tags");
     const id = crypto.randomUUID();
-    const embedding = await this._embedText(content.trim());
-    await this.db.prepare("INSERT INTO memories (id, owner_id, content, tags_json, created_at, updated_at, embedding_json) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(id, this.ownerId, content.trim(), JSON.stringify(tags), now, now, embedding ? JSON.stringify(embedding) : null).run();
+    const embedding = await this._embedText(`${content.trim()} ${tags.join(" ")}`.trim());
+    await this.db.prepare("INSERT INTO memories (id, owner_id, content, tags_json, created_at, updated_at, embedding_json, embedding_model) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(id, this.ownerId, content.trim(), JSON.stringify(tags), now, now, embedding ? JSON.stringify(embedding) : null, this._embeddingModelKey()).run();
     return { id, content: content.trim(), tags, created_at: now };
   }
 
@@ -141,7 +141,7 @@ export class D1Store {
     ).bind(this.ownerId).all();
     const rows = (result.results ?? []).map((row) => ({
       ...row,
-      embedding: parseStoredEmbedding(row.embedding_json)
+      embedding: row.embedding_model === this._embeddingModelKey() ? parseStoredEmbedding(row.embedding_json) : null
     }));
     const queryEmbedding = await this._embedText(term);
     if (queryEmbedding && rows.some((row) => row.embedding)) {
