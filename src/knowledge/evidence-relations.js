@@ -7,6 +7,20 @@ function normalize(value) {
     .trim();
 }
 
+function canonicalSource(sourceUrl) {
+  let url;
+  try {
+    url = new URL(sourceUrl);
+  } catch {
+    throw new TypeError("sourceUrl must be a valid URL.");
+  }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+    throw new TypeError("sourceUrl must use HTTP(S) without credentials.");
+  }
+  url.hash = "";
+  return url.toString();
+}
+
 function structuredKey(claim) {
   if (!claim || typeof claim !== "object" ||
       typeof claim.subject !== "string" ||
@@ -60,9 +74,9 @@ export function compareEvidenceClaims(capsules) {
         };
         group.values.set(valKey, value);
       }
-      value.sources.add(capsule.sourceUrl);
+      const sourceUrl = canonicalSource(capsule.sourceUrl);\n      value.sources.add(sourceUrl);
       value.evidence.push({
-        sourceUrl: capsule.sourceUrl,
+        sourceUrl: canonicalSource(capsule.sourceUrl),
         title: typeof capsule.title === "string" ? capsule.title : "",
         retrievedAt: typeof capsule.retrievedAt === "string" ? capsule.retrievedAt : "",
         trust: typeof capsule.trust === "string" ? capsule.trust : "unverified",
