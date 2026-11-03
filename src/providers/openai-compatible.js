@@ -12,7 +12,7 @@ function resolveEndpoint(baseUrl) {
     });
   }
 
-  if (url.protocol !== "https:" && url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname))) {
     throw new ProviderError("Provider URL must use HTTPS.", {
       provider: "openai-compatible",
       code: "insecure_provider_url",
@@ -27,22 +27,27 @@ function resolveEndpoint(baseUrl) {
 }
 
 export class OpenAICompatibleProvider {
-  constructor({ baseUrl, apiKey, model, fetchImpl = fetch, timeoutMs = 20_000 }) {
+  constructor({ baseUrl, apiKey, model, fetchImpl = fetch, timeoutMs = 20_000, allowUnauthenticatedLocal = false }) {
     this.id = "openai-compatible";
     this.label = "OpenAI-compatible API";
-    this.capabilities = ["chat", "text"];
+    // Tool calling is part of the OpenAI-compatible request/response contract.
+    // Individual model servers may still reject it; the router can fall back.
+    this.capabilities = ["chat", "text", "tools"];
     this.baseUrl = baseUrl;
     this.apiKey = apiKey;
     this.model = model;
     this.fetchImpl = fetchImpl;
     this.timeoutMs = timeoutMs;
+    this.allowUnauthenticatedLocal = allowUnauthenticatedLocal;
   }
 
   isAvailable() {
-    return Boolean(this.baseUrl && this.apiKey && this.model && typeof this.fetchImpl === "function");
+    const localWithoutKey = this.allowUnauthenticatedLocal && typeof this.baseUrl === "string" &&
+      /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(this.baseUrl);
+    return Boolean(this.baseUrl && (this.apiKey || localWithoutKey) && this.model && typeof this.fetchImpl === "function");
   }
 
-  async generate({ messages, temperature }) {
+  async generate({ messages, temperature, tools }) {
     if (!this.isAvailable()) {
       throw new ProviderError("OpenAI-compatible provider is not configured.", {
         provider: this.id,
@@ -57,13 +62,14 @@ export class OpenAICompatibleProvider {
       response = await this.fetchImpl(endpoint, {
         method: "POST",
         headers: {
-          authorization: `Bearer ${this.apiKey}`,
+          ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}),
           "content-type": "application/json"
         },
         body: JSON.stringify({
           model: this.model,
           messages,
-          ...(typeof temperature === "number" ? { temperature } : {})
+          ...(typeof temperature === "number" ? { temperature } : {}),
+          ...(Array.isArray(tools) && tools.length ? { tools, tool_choice: "auto" } : {})
         }),
         signal: AbortSignal.timeout(this.timeoutMs)
       });
@@ -95,9 +101,18 @@ export class OpenAICompatibleProvider {
       });
     }
 
-    const text = payload?.choices?.[0]?.message?.content;
+    const message = payload?.choices?.[0]?.message;
+    const toolCalls = Array.isArray(message?.tool_calls) ? message.tool_calls.slice(0, 4).map((call) => ({
+      id: String(call.id ?? ""),
+      type: "function",
+      function: {
+        name: String(call.function?.name ?? ""),
+        arguments: typeof call.function?.arguments === "string" ? call.function.arguments : "{}"
+      }
+    })) : [];
     return validateProviderResult({
-      text,
+      text: typeof message?.content === "string" ? message.content : "",
+      tool_calls: toolCalls,
       model: payload?.model ?? this.model,
       usage: payload?.usage ?? null
     }, this.id);

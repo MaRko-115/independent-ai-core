@@ -8,7 +8,7 @@ Two runtimes share the same API and provider code:
 Core modules:
 - `src/index.js`: API routing, validation, provider dispatch, conversation/memory/knowledge endpoints.
 - `src/http.js`: JSON responses, bounded request parsing, CORS.
-- `src/core/`: model registry and task routing.
+- `src/core/`: model registry, task routing, Arabic-aware ranked retrieval, and a bounded read-only tool registry.
 - `src/providers/`: provider adapters.
 - `src/storage/factory.js`: D1 or injected adapter selection.
 - `src/storage/d1-store.js`: D1 adapter.
@@ -33,6 +33,7 @@ No Worker, D1 binding, live provider, bucket, queue, vector database, OCR, multi
 
 1. Verify local runtime integration and startup.
 2. Add local UI/client and secure provider configuration.
-3. Add semantic retrieval and citation-aware context.
-4. Add permission-bound tools with audit events.
-5. Add media providers and UI.
+3. Replace lexical retrieval with optional local embeddings and a vector index after measuring retrieval quality.
+4. Expand the initial read-only knowledge/memory tools into permission-bound tools with explicit approval for state changes.
+5. Install and benchmark a local model runtime on the target machine; the repository adapter alone does not provide model weights.
+6. Add media providers and UI.

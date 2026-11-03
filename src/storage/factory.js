@@ -24,7 +24,9 @@ export function createStore(env = {}) {
   if (backend === "none") return null;
   if (backend === "d1") {
     if (!env.DB) throw new TypeError("D1 storage selected but DB binding is missing");
-    return new D1Store(env.DB, env.OWNER_SCOPE_ID ?? "single-owner");
+    return new D1Store(env.DB, env.OWNER_SCOPE_ID ?? "single-owner", {
+      embeddingProvider: env.EMBEDDING_PROVIDER ?? null
+    });
   }
   throw new TypeError(`Unsupported storage backend: ${backend}`);
 }

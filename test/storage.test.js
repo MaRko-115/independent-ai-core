@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { D1Store, splitTextIntoChunks } from "../src/storage/d1-store.js";
 
-function makeDb() {
+function makeDb(rows = []) {
   const calls = [];
   return {
     calls,
@@ -10,7 +10,7 @@ function makeDb() {
       return {
         sql, values: [],
         bind(...values) { this.values = values; return this; },
-        async all() { calls.push({ method: "all", sql, values: this.values }); return { results: [] }; },
+        async all() { calls.push({ method: "all", sql, values: this.values }); return { results: rows }; },
         async run() { calls.push({ method: "run", sql, values: this.values }); return { meta: { changes: 1 } }; }
       };
     },
@@ -45,11 +45,25 @@ test("memory validation rejects empty and oversized content", async () => {
   await assert.rejects(() => store.addMemory("x".repeat(4001)), /Invalid memory/);
 });
 
-test("memory search is owner-scoped and uses literal substring matching", async () => {
+test("memory search loads a bounded owner-scoped candidate set for relevance ranking", async () => {
   const db = makeDb();
   await new D1Store(db, "owner-b").searchMemories("  project  ");
-  assert.deepEqual(db.calls[0].values, ["owner-b", "project", 10]);
-  assert.match(db.calls[0].sql, /instr\(lower\(content\), lower\(\?\)\)/);
+  assert.deepEqual(db.calls[0].values, ["owner-b"]);
+  assert.match(db.calls[0].sql, /WHERE owner_id = \?/);
+  assert.match(db.calls[0].sql, /ORDER BY updated_at DESC LIMIT 1000/);
+  assert.doesNotMatch(db.calls[0].sql, /instr\(/);
+});
+
+test("D1 memory search ranks Arabic matches after fetching owner-scoped candidates", async () => {
+  const db = makeDb([
+    { id: "m1", content: "مشروع الذكاء الاصطناعي المحلي", tags_json: '["استقلال"]', created_at: "2026-01-01", updated_at: "2026-01-01" },
+    { id: "m2", content: "وصفة خبز منزلية", tags_json: '["طبخ"]', created_at: "2026-01-02", updated_at: "2026-01-02" }
+  ]);
+  const results = await new D1Store(db, "owner-b").searchMemories("الذكاء الاصطناعي");
+  assert.equal(results.length, 1);
+  assert.equal(results[0].id, "m1");
+  assert.ok(results[0].relevance > 0);
+  assert.deepEqual(db.calls[0].values, ["owner-b"]);
 });
 
 test("memory deletion is restricted to the active owner scope", async () => {
@@ -85,8 +99,9 @@ test("document indexing writes document and chunks in one batch", async () => {
 test("knowledge search is owner-scoped and joins documents using owner scope", async () => {
   const db = makeDb();
   await new D1Store(db, "owner-z").searchKnowledge("search term");
-  assert.deepEqual(db.calls[0].values, ["owner-z", "search term", 8]);
+  assert.deepEqual(db.calls[0].values, ["owner-z"]);
   assert.match(db.calls[0].sql, /d\.owner_id = c\.owner_id/);
+  assert.match(db.calls[0].sql, /LIMIT 2000/);
 });
 
 test("document deletion is owner-scoped", async () => {
@@ -101,4 +116,27 @@ test("text chunking does not split Unicode surrogate pairs", () => {
   assert.ok(chunks.every((chunk) => !/[\uD800-\uDBFF]$/.test(chunk)));
   assert.ok(chunks.every((chunk) => !/^[\uDC00-\uDFFF]/.test(chunk)));
   assert.ok(joined.includes("😀"));
+});
+
+test("D1 persists and retrieves semantic memory embeddings without returning vectors", async () => {
+  const provider = { model: "test-embedding-v1", async embed(texts) { return texts.map(() => [1, 0, 0]); } };
+  const insertDb = makeDb();
+  await new D1Store(insertDb, "owner-semantic", { embeddingProvider: provider })
+    .addMemory("أربي قطة في المنزل");
+  assert.match(insertDb.calls[0].sql, /embedding_json/);
+  assert.deepEqual(JSON.parse(insertDb.calls[0].values[6]), [1, 0, 0]);
+  assert.equal(insertDb.calls[0].values[7], "custom:test-embedding-v1");
+
+  const searchDb = makeDb([
+    { id: "semantic-memory", content: "أربي قطة في المنزل", tags_json: "[]",
+      created_at: "2026-01-01", updated_at: "2026-01-01", embedding_json: "[1,0,0]", embedding_model: "custom:test-embedding-v1" },
+    { id: "legacy-memory", content: "أحتفظ بهذا الحيوان الأليف في البيت", tags_json: "[]",
+      created_at: "2025-01-01", updated_at: "2025-01-01", embedding_json: null }
+  ]);
+  const results = await new D1Store(searchDb, "owner-semantic", { embeddingProvider: provider })
+    .searchMemories("ما الحيوان الأليف؟");
+  assert.equal(results[0].id, "semantic-memory");
+  assert.equal(results.some((row) => row.id === "legacy-memory"), true);
+  assert.equal("embedding" in results[0], false);
+  assert.equal("embedding_json" in results[0], false);
 });

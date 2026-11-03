@@ -4,6 +4,7 @@ import { ModelRegistry } from "../src/core/model-registry.js";
 import { TaskRouter, NoProviderAvailableError } from "../src/core/task-router.js";
 import { ProviderError } from "../src/providers/contracts.js";
 import { OpenAICompatibleProvider } from "../src/providers/openai-compatible.js";
+import { LocalOpenAICompatibleProvider } from "../src/providers/local-openai-compatible.js";
 
 const provider = (id, generate, capabilities = ["chat"]) => ({
   id,
@@ -38,6 +39,50 @@ test("router uses preferred provider first", async () => {
   assert.equal(result.text, "B");
   assert.deepEqual(calls, ["preferred"]);
   assert.equal(result.routing.fallback_used, false);
+});
+
+
+test("router prioritizes tool-capable providers and withholds tool schemas from plain providers", async () => {
+  const registry = new ModelRegistry();
+  const calls = [];
+  registry.register(provider("plain-chat", async (args) => {
+    calls.push({ provider: "plain-chat", tools: args.tools });
+    return { text: "plain fallback" };
+  }, ["chat"]));
+  registry.register(provider("function-caller", async (args) => {
+    calls.push({ provider: "function-caller", tools: args.tools });
+    return { text: "tool-capable answer" };
+  }, ["chat", "tools"]));
+
+  const result = await new TaskRouter(registry).run({
+    messages: [],
+    tools: [{ type: "function", function: { name: "search_knowledge" } }]
+  });
+  assert.equal(result.text, "tool-capable answer");
+  assert.deepEqual(calls, [{
+    provider: "function-caller",
+    tools: [{ type: "function", function: { name: "search_knowledge" } }]
+  }]);
+});
+
+test("router strips tools before falling back to a provider without tool support", async () => {
+  const registry = new ModelRegistry();
+  const calls = [];
+  registry.register(provider("function-caller", async () => {
+    throw new ProviderError("tools unsupported by this model", { provider: "function-caller", retryable: true });
+  }, ["chat", "tools"]));
+  registry.register(provider("plain-chat", async (args) => {
+    calls.push(args.tools);
+    return { text: "fallback answer" };
+  }, ["chat"]));
+
+  const result = await new TaskRouter(registry).run({
+    messages: [],
+    tools: [{ type: "function", function: { name: "search_knowledge" } }]
+  });
+  assert.equal(result.text, "fallback answer");
+  assert.deepEqual(calls, [undefined]);
+  assert.equal(result.routing.fallback_used, true);
 });
 
 test("router falls back after a retryable provider failure", async () => {
@@ -108,4 +153,46 @@ test("OpenAI-compatible adapter parses a successful chat response", async () => 
   const result = await adapter.generate({ messages: [{ role: "user", content: "Hi" }] });
   assert.equal(result.text, "Hello from test");
   assert.equal(result.model, "resolved-model");
+});
+
+test("OpenAI-compatible adapter preserves bounded function calls", async () => {
+  const adapter = new OpenAICompatibleProvider({
+    baseUrl: "https://api.example.com/v1",
+    apiKey: "test-secret",
+    model: "test-model",
+    fetchImpl: async (_url, options) => {
+      const body = JSON.parse(options.body);
+      assert.equal(body.tools[0].function.name, "search_knowledge");
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: null, tool_calls: [
+          { id: "call-1", type: "function", function: { name: "search_knowledge", arguments: JSON.stringify({ query: "project" }) } }
+        ] } }]
+      }), { status: 200 });
+    }
+  });
+  const result = await adapter.generate({
+    messages: [{ role: "user", content: "Find my project notes" }],
+    tools: [{ type: "function", function: { name: "search_knowledge", parameters: { type: "object" } } }]
+  });
+  assert.equal(result.tool_calls[0].function.name, "search_knowledge");
+  assert.equal(result.text, "");
+});
+
+test("local provider accepts only loopback HTTP and needs no API key", async () => {
+  assert.throws(() => new LocalOpenAICompatibleProvider({
+    baseUrl: "http://remote.example/v1", model: "small-model"
+  }), /loopback only/);
+  const provider = new LocalOpenAICompatibleProvider({
+    model: "small-model",
+    fetchImpl: async (_url, options) => {
+      assert.equal(options.headers.authorization, undefined);
+      return new Response(JSON.stringify({
+        model: "small-model",
+        choices: [{ message: { content: "Local response" } }]
+      }), { status: 200 });
+    }
+  });
+  assert.equal(provider.isAvailable(), true);
+  const result = await provider.generate({ messages: [{ role: "user", content: "hello" }] });
+  assert.equal(result.text, "Local response");
 });

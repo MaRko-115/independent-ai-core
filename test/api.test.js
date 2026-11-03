@@ -14,6 +14,7 @@ test("health endpoint reports capabilities without claiming configured services"
   assert.equal(body.capabilities.persistent_conversations, false);
   assert.equal(body.capabilities.explicit_memory, false);
   assert.equal(body.capabilities.pdf_text_extraction, false);
+  assert.equal(body.capabilities.semantic_embeddings, false);
 });
 
 test("chat endpoint remains disabled until an API secret is configured", async () => {
@@ -64,7 +65,12 @@ test("memory API works with injected local SQLite storage", async () => {
   try {
     const created = await worker.fetch(makeRequest("/v1/memories", {
       method: "POST",
-      headers: { authorization: "Bearer local-token", "content-type": "application/json" },
+      headers: {
+        authorization: "Bearer local-token",
+        "content-type": "application/json",
+        "x-owner-id": "attacker-selected-owner",
+        "x-role": "admin"
+      },
       body: JSON.stringify({ content: "SQLite memory works", tags: ["local"] })
     }), { API_BEARER_TOKEN: "local-token", STORE: store });
     assert.equal(created.status, 201);
@@ -78,6 +84,61 @@ test("memory API works with injected local SQLite storage", async () => {
     const capabilities = (await health.json()).capabilities;
     assert.equal(capabilities.persistent_conversations, true);
     assert.equal(capabilities.explicit_memory, true);
+    const audit = store.listAuditEvents(10);
+    assert.equal(audit.length, 2);
+    assert.ok(audit.every((event) => event.action === "auth.accepted"));
+    assert.ok(audit.every((event) => event.metadata.credentialVersion === "active"));
+    assert.ok(audit.every((event) => !Object.hasOwn(event.metadata, "authorization")));
+  } finally { store.close(); }
+});
+
+test("protected routes fail closed when authenticated owner and storage scope differ", async () => {
+  const store = new SQLiteStore(":memory:", "storage-owner");
+  try {
+    const response = await worker.fetch(makeRequest("/v1/memories", {
+      headers: { authorization: "Bearer local-token" }
+    }), {
+      API_BEARER_TOKEN: "local-token",
+      OWNER_SCOPE_ID: "different-owner",
+      STORE: store
+    });
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error.code, "owner_store_mismatch");
+  } finally { store.close(); }
+});
+
+test("invalid bearer attempts are audited without recording the supplied token", async () => {
+  const store = new SQLiteStore(":memory:", "audit-api-owner");
+  try {
+    const response = await worker.fetch(makeRequest("/v1/memories", {
+      headers: { authorization: "Bearer do-not-store-this-secret" }
+    }), { API_BEARER_TOKEN: "expected-secret", STORE: store });
+    assert.equal(response.status, 401);
+    const [event] = store.listAuditEvents(10);
+    assert.equal(event.action, "auth.denied");
+    assert.equal(event.outcome, "denied");
+    assert.equal(event.actor_id, "anonymous");
+    assert.equal(event.metadata.reasonCode, "invalid_bearer");
+    assert.equal(JSON.stringify(event).includes("do-not-store-this-secret"), false);
+  } finally { store.close(); }
+});
+
+test("failed bearer authentication is throttled per trusted client address", async () => {
+  const store = new SQLiteStore(":memory:", "rate-limit-owner");
+  try {
+    const send = () => worker.fetch(makeRequest("/v1/memories", {
+      headers: {
+        authorization: "Bearer wrong",
+        "cf-connecting-ip": "198.51.100.240"
+      }
+    }), { API_BEARER_TOKEN: "expected-secret", STORE: store });
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      assert.equal((await send()).status, 401);
+    }
+    const blocked = await send();
+    assert.equal(blocked.status, 429);
+    assert.ok(Number(blocked.headers.get("retry-after")) >= 1);
+    assert.equal(store.listAuditEvents(100).length, 10);
   } finally { store.close(); }
 });
 
@@ -161,4 +222,18 @@ test("valid text uploads report missing storage explicitly", async () => {
   }), { API_BEARER_TOKEN: "correct-token" });
   assert.equal(response.status, 503);
   assert.equal((await response.json()).error.code, "storage_not_configured");
+});
+
+test("health endpoint reports an injected embedding provider without claiming it is live", async () => {
+  const store = new SQLiteStore(":memory:", "embedding-health-owner", {
+    embeddingProvider: { model: "health-test-v1", async embed(texts) { return texts.map(() => [1, 0]); } }
+  });
+  try {
+    const response = await worker.fetch(makeRequest("/healthz"), { STORE: store });
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.capabilities.semantic_embeddings, true);
+  } finally {
+    store.close();
+  }
 });

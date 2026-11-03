@@ -13,14 +13,31 @@ export class TaskRouter {
     this.registry = registry;
   }
 
-  async run({ task = "chat", messages, preferredProvider, temperature }) {
+  async run({ task = "chat", messages, preferredProvider, temperature, tools }) {
     const candidates = this.registry.candidates({ task, preferredProvider });
     if (candidates.length === 0) throw new NoProviderAvailableError();
 
+    // Function calling is not supported by every provider. Keep the user's
+    // preferred provider first when it supports tools; otherwise try a
+    // tool-capable provider before silently falling back to plain chat.
+    const hasTools = Array.isArray(tools) && tools.length > 0;
+    const orderedCandidates = hasTools
+      ? [
+          ...candidates.filter((provider) => provider.capabilities?.includes("tools")),
+          ...candidates.filter((provider) => !provider.capabilities?.includes("tools"))
+        ]
+      : candidates;
+
     const failures = [];
-    for (const provider of candidates) {
+    for (const provider of orderedCandidates) {
       try {
-        const result = await provider.generate({ messages, temperature, task });
+        const providerSupportsTools = provider.capabilities?.includes("tools") === true;
+        const result = await provider.generate({
+          messages,
+          temperature,
+          task,
+          tools: hasTools && providerSupportsTools ? tools : undefined
+        });
         return {
           ...result,
           routing: {
