@@ -1,7 +1,7 @@
 package ai.independent.core.runtime
 
 enum class ThermalLevel {
-    NONE, LIGHT, MODERATE, SEVERE, CRITICAL, EMERGENCY, SHUTDOWN
+    UNKNOWN, NONE, LIGHT, MODERATE, SEVERE, CRITICAL, EMERGENCY, SHUTDOWN
 }
 
 enum class LocalTask {
@@ -15,7 +15,8 @@ data class DeviceSnapshot(
     val freeStorageMb: Long,
     val batteryPercent: Int,
     val isCharging: Boolean,
-    val thermalLevel: ThermalLevel
+    val thermalLevel: ThermalLevel,
+    val batteryTemperatureCelsius: Double? = null
 )
 
 data class RuntimeDecision(
@@ -24,17 +25,27 @@ data class RuntimeDecision(
 )
 
 object RuntimePolicy {
+    private const val MAX_BATTERY_TEMPERATURE_C = 42.0
+
     fun evaluate(
         task: LocalTask,
         device: DeviceSnapshot,
         modelBenchmarkPassed: Boolean = false
     ): RuntimeDecision {
+        if (task == LocalTask.READ_LOCAL_DATA) {
+            return RuntimeDecision(true, "local_read_allowed")
+        }
+
+        if (device.thermalLevel == ThermalLevel.UNKNOWN) {
+            return RuntimeDecision(false, "thermal_status_unavailable")
+        }
         if (device.thermalLevel >= ThermalLevel.SEVERE) {
             return RuntimeDecision(false, "thermal_pressure")
         }
-
-        if (task == LocalTask.READ_LOCAL_DATA) {
-            return RuntimeDecision(true, "local_read_allowed")
+        if (device.batteryTemperatureCelsius != null &&
+            device.batteryTemperatureCelsius >= MAX_BATTERY_TEMPERATURE_C
+        ) {
+            return RuntimeDecision(false, "battery_temperature_high")
         }
 
         val minimumRam = if (task == LocalTask.MODEL_INFERENCE) 2048L else 512L
