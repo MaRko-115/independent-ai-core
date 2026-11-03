@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeArabic, rankKnowledgeChunks, tokenize } from "../src/core/retrieval.js";
+import { rankMemoryRows } from "../src/core/memory-retrieval.js";
 
 test("Arabic normalization folds common alef and ya variants and removes diacritics", () => {
   assert.equal(normalizeArabic("إِدارةُ الذكاء الاصطناعي"), "اداره الذكاء الاصطناعي");
@@ -24,25 +25,6 @@ test("knowledge ranking safely handles empty or punctuation-only queries", () =>
   assert.deepEqual(rankKnowledgeChunks("!!!", [{ content: "some content" }]), []);
 });
 
-
-test("memory retrieval ranks Arabic-normalized lexical matches", async () => {
-  const { rankMemoryRows } = await import("../src/core/memory-retrieval.js");
-  const results = rankMemoryRows("إدارة الذكاء", [
-    { id: "memory-1", content: "أفضّل تعلم إدارة مشروع الذكاء الاصطناعي", tags: ["مشروع"], updated_at: "2026-10-01" },
-    { id: "memory-2", content: "أفضل وصفات الطبخ", tags: ["مطبخ"], updated_at: "2026-10-02" }
-  ]);
-  assert.equal(results.length, 1);
-  assert.equal(results[0].id, "memory-1");
-  assert.ok(results[0].relevance > 0);
-});
-
-test("memory retrieval safely handles punctuation-only queries", async () => {
-  const { rankMemoryRows } = await import("../src/core/memory-retrieval.js");
-  assert.deepEqual(rankMemoryRows("؟؟؟", [{ id: "m", content: "ذكريات", tags: [] }]), []);
-});
-
-import { rankMemoryRows } from "../src/core/memory-retrieval.js";
-
 test("memory ranking returns relevant Arabic memory and ignores unrelated rows", () => {
   const results = rankMemoryRows("إدارة الذكاء", [
     { id: "m1", content: "أفضّل تعلم إدارة مشروع الذكاء الاصطناعي", tags: ["مشروع"], updated_at: "2026-10-01" },
@@ -55,4 +37,11 @@ test("memory ranking returns relevant Arabic memory and ignores unrelated rows",
 
 test("memory ranking safely handles empty or punctuation-only queries", () => {
   assert.deepEqual(rankMemoryRows("؟؟؟", [{ id: "m", content: "ذكريات", tags: [] }]), []);
+});
+
+test("memory ranking respects the requested result cap", () => {
+  const rows = Array.from({ length: 15 }, (_, i) => ({
+    id: `m${i}`, content: "مشروع ذكاء اصطناعي محلي مستقل", tags: []
+  }));
+  assert.equal(rankMemoryRows("ذكاء اصطناعي", rows, 3).length, 3);
 });
