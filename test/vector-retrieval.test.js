@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { cosineSimilarity, rankVectorRows } from "../src/core/vector-retrieval.js";
 import { OllamaEmbeddingProvider } from "../src/providers/ollama-embeddings.js";
+import { createEmbeddings, parseStoredEmbedding } from "../src/core/embedding-utils.js";
 
 test("cosine similarity handles identical, opposite, and orthogonal vectors", () => {
   assert.equal(cosineSimilarity([1, 0], [1, 0]), 1);
@@ -64,4 +65,28 @@ test("vector ranking does not expose stored embeddings in returned rows", () => 
   assert.equal(result.id, "private-vector");
   assert.equal(result.content, "safe");
   assert.equal("embedding" in result, false);
+});
+
+test("embedding utility batches requests and tolerates provider failure", async () => {
+  const calls = [];
+  const provider = {
+    async embed(texts) {
+      calls.push(texts.length);
+      return texts.map(() => [0.25, 0.75]);
+    }
+  };
+  const result = await createEmbeddings(provider, Array.from({ length: 70 }, (_, i) => `text-${i}`));
+  assert.deepEqual(calls, [32, 32, 6]);
+  assert.equal(result.length, 70);
+  assert.deepEqual(result[0], [0.25, 0.75]);
+
+  const unavailable = await createEmbeddings({ async embed() { throw new Error("offline"); } }, ["a", "b"]);
+  assert.deepEqual(unavailable, [null, null]);
+});
+
+test("stored embedding parser rejects malformed vectors", () => {
+  assert.deepEqual(parseStoredEmbedding("[1,0.5]"), [1, 0.5]);
+  assert.equal(parseStoredEmbedding("{broken"), null);
+  assert.equal(parseStoredEmbedding("[1,null]"), null);
+  assert.equal(parseStoredEmbedding("[]"), null);
 });
