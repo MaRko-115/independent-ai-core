@@ -10,7 +10,7 @@ When D1 or local SQLite is configured and the migration is applied, chat stores 
 - GET /v1/memories?q=... performs case-insensitive literal substring matching.
 - DELETE /v1/memories/:id deletes only within the configured owner scope.
 
-Memory extraction is not automatic. There is no embedding or semantic retrieval.
+Memory extraction is not automatic. There is no embedding or semantic retrieval.\n\n## Local-first chat retrieval\n\nBefore attempting a configured AI provider, `/v1/chat` searches saved memories and indexed text chunks using a bounded set of literal words from the new message. If matches exist, it returns up to four ranked excerpts and source metadata without calling a remote provider. The response identifies itself as `provider: local-retrieval` and `model: literal-search-v1`; it explicitly states that this is text retrieval, not language-model reasoning. If there are no matches, normal provider routing continues. This is not semantic search and can miss paraphrases or return only partial context.
 
 ## Text knowledge endpoints
 
