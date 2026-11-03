@@ -153,3 +153,23 @@ The first code milestone is considered complete only if:
 Most AI systems are built around a provider, a model endpoint, or a permanent cloud host. This design instead makes **trust boundaries, provenance, and owner-controlled permissions** the central organizing structure.
 
 It is not a claim that nobody has ever proposed related ideas. It is a project-specific synthesis worth testing because it directly supports privacy, portability, and long-term control.
+
+
+## 12. Evidence relation engine (implemented experimentally)
+
+The experimental code now supports optional structured claim fields:
+
+- `subject`
+- `predicate`
+- `object`
+- `polarity` (`positive` or `negative`)
+
+All three semantic fields are required together; legacy text-only claims remain valid. The relation engine groups claims by normalized subject and predicate and reports:
+
+- `single-source`: only one canonical source URL supports the value
+- `corroborated`: the same normalized value appears in multiple distinct source URLs
+- `conflicting`: different values or polarity appear for the same subject/predicate
+
+This is deliberately **not a truth engine**. It does not choose a winner based on confidence, trust labels, or popularity. It preserves source-level evidence for a later review step. Arabic diacritics, tatweel, Unicode normalization, case, and whitespace are normalized for matching; this is a heuristic and can still miss semantic equivalence.
+
+Current limitations: no semantic extraction from arbitrary prose, no SQLite persistence for relation groups, no live web retrieval, and no automatic memory promotion. These are not yet implemented.
