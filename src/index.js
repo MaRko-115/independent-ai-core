@@ -108,6 +108,37 @@ async function route(request, env) {
     });
   }
 
+  if (url.pathname === "/v1/bridge/message") {
+    if (request.method !== "POST") {
+      return jsonResponse({ error: { code: "method_not_allowed", message: "Use POST for this endpoint." } }, 405, { allow: "POST, OPTIONS" });
+    }
+    const auth = await isAuthorized(request, env);
+    if (auth === "not_configured") {
+      return jsonResponse({ error: { code: "authentication_not_configured", message: "The bridge is disabled until its bearer secret is configured." } }, 503);
+    }
+    if (auth !== "authorized") {
+      return jsonResponse({ error: { code: "unauthorized", message: "A valid bearer token is required." } }, 401);
+    }
+    const parsed = await readJsonBody(request);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.value;
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        typeof body.message !== "string" || !body.message.trim() || body.message.length > 4000 ||
+        (body.sender !== undefined && (typeof body.sender !== "string" || body.sender.length > 80)) ||
+        (body.message_id !== undefined && (typeof body.message_id !== "string" || body.message_id.length > 128))) {
+      return jsonResponse({ error: { code: "invalid_bridge_message", message: "Provide a message up to 4000 characters and optional sender/message_id strings." } }, 400);
+    }
+    return jsonResponse({
+      status: "received",
+      service: "independent-ai-core",
+      message_id: body.message_id ?? crypto.randomUUID(),
+      sender: body.sender ?? "unknown",
+      received_at: new Date().toISOString(),
+      message: body.message.trim(),
+      inference: "not_available"
+    }, 200);
+  }
+
   const isMemoryPath = url.pathname === "/v1/memories" || url.pathname.startsWith("/v1/memories/");
   const isKnowledgePath = url.pathname === "/v1/knowledge" || url.pathname.startsWith("/v1/knowledge/");
   if (url.pathname === "/v1/chat" || isMemoryPath || isKnowledgePath) {
