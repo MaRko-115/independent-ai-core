@@ -2,6 +2,7 @@ import { applyCors, applySecurityHeaders, jsonResponse, readJsonBody } from "./h
 import { constantTimeSecretMatches } from "./security.js";
 import { ModelRegistry } from "./core/model-registry.js";
 import { TaskRouter } from "./core/task-router.js";
+import { formatLocalRetrievalReply, retrieveLocalContext } from "./core/local-retrieval.js";
 import { CloudflareWorkersAIProvider } from "./providers/cloudflare-ai.js";
 import { OpenAICompatibleProvider } from "./providers/openai-compatible.js";
 import { createStore } from "./storage/factory.js";
@@ -97,6 +98,7 @@ async function route(request, env) {
         provider_registry: true,
         provider_fallback: true,
         model_inference: router.registry.candidates({ task: "chat" }).length > 0,
+        local_literal_retrieval: Boolean(env.DB || env.STORE),
         persistent_conversations: Boolean(env.DB || env.STORE),
         explicit_memory: Boolean(env.DB || env.STORE),
         document_ingestion: Boolean(env.DB || env.STORE),
@@ -364,6 +366,39 @@ async function route(request, env) {
         messages = [...history.map(({ role, content }) => ({ role, content })), ...messages];
       } catch {
         return jsonResponse({ error: { code: "conversation_read_failed", message: "Conversation history could not be loaded." } }, 503);
+      }
+    }
+
+    if (store) {
+      try {
+        const localContext = await retrieveLocalContext(store, parsed.value.message);
+        if (localContext) {
+          const reply = formatLocalRetrievalReply(localContext);
+          let persistence = "disabled";
+          try {
+            await store.saveExchange({
+              conversationId,
+              userMessage: parsed.value.message,
+              assistantMessage: reply,
+              provider: "local-retrieval",
+              model: "literal-search-v1"
+            });
+            persistence = "saved";
+          } catch {
+            persistence = "not_saved";
+          }
+          return jsonResponse({
+            conversation_id: conversationId,
+            reply,
+            provider: "local-retrieval",
+            model: "literal-search-v1",
+            routing: { selected_provider: "local-retrieval", attempted_providers: [], fallback_used: false, mode: "local_retrieval" },
+            sources: localContext.sources.map(({ kind, id, title, score }) => ({ kind, id, title, score })),
+            persistence
+          });
+        }
+      } catch {
+        return jsonResponse({ error: { code: "local_retrieval_failed", message: "Local memory and knowledge could not be searched." } }, 503);
       }
     }
 

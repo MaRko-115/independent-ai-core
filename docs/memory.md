@@ -12,6 +12,10 @@ When D1 or local SQLite is configured and the migration is applied, chat stores 
 
 Memory extraction is not automatic. There is no embedding or semantic retrieval.
 
+## Local-first chat retrieval
+
+Before attempting a configured AI provider, `/v1/chat` searches saved memories and indexed text chunks using a bounded set of literal words from the new message. If matches exist, it returns up to four ranked excerpts and source metadata without calling a remote provider. The response identifies itself as `provider: local-retrieval` and `model: literal-search-v1`; it explicitly states that this is text retrieval, not language-model reasoning. If there are no matches, normal provider routing continues. This is not semantic search and can miss paraphrases or return only partial context.
+
 ## Text knowledge endpoints
 
 - POST /v1/knowledge accepts a title and plain text (maximum 100,000 characters), splits it into overlapping chunks (1500 characters with 150-character overlap), and stores document metadata plus chunks.
