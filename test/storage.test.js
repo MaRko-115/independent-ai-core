@@ -117,3 +117,22 @@ test("text chunking does not split Unicode surrogate pairs", () => {
   assert.ok(chunks.every((chunk) => !/^[\uDC00-\uDFFF]/.test(chunk)));
   assert.ok(joined.includes("😀"));
 });
+
+test("D1 persists and retrieves semantic memory embeddings without returning vectors", async () => {
+  const provider = { async embed(texts) { return texts.map(() => [1, 0, 0]); } };
+  const insertDb = makeDb();
+  await new D1Store(insertDb, "owner-semantic", { embeddingProvider: provider })
+    .addMemory("أربي قطة في المنزل");
+  assert.match(insertDb.calls[0].sql, /embedding_json/);
+  assert.deepEqual(JSON.parse(insertDb.calls[0].values[6]), [1, 0, 0]);
+
+  const searchDb = makeDb([
+    { id: "semantic-memory", content: "أربي قطة في المنزل", tags_json: "[]",
+      created_at: "2026-01-01", updated_at: "2026-01-01", embedding_json: "[1,0,0]" }
+  ]);
+  const results = await new D1Store(searchDb, "owner-semantic", { embeddingProvider: provider })
+    .searchMemories("ما الحيوان الأليف؟");
+  assert.equal(results[0].id, "semantic-memory");
+  assert.equal("embedding" in results[0], false);
+  assert.equal("embedding_json" in results[0], false);
+});
