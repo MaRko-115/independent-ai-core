@@ -97,9 +97,9 @@ export class SQLiteStore {
     if (term.length < 2) return [];
     const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 20);
     const rows = this.db.prepare("SELECT id, content, tags_json, created_at, updated_at, embedding_json FROM memories WHERE owner_id = ? ORDER BY updated_at DESC LIMIT 1000")
-      .all(this.ownerId).map((row) => ({
+      .all(this.ownerId).map(({ tags_json, ...row }) => ({
         ...row,
-        tags: JSON.parse(row.tags_json || "[]"),
+        tags: JSON.parse(tags_json || "[]"),
         embedding: parseStoredEmbedding(row.embedding_json)
       }));
     const queryEmbedding = await this._embedText(term);
