@@ -5,7 +5,7 @@
  */
 
 function validVector(value) {
-  return Array.isArray(value) && value.length > 0 &&
+  return Array.isArray(value) && value.length > 0 && value.length <= 8192 &&
     value.every((item) => typeof item === "number" && Number.isFinite(item));
 }
 
@@ -46,8 +46,11 @@ export function rankVectorRows(queryEmbedding, rows, {
     .filter(({ score }) => score > 0 && score >= threshold)
     .sort((a, b) => b.score - a.score || a.index - b.index)
     .slice(0, cap)
-    .map(({ row, score }) => ({
-      ...row,
-      relevance: Number(score.toFixed(6))
-    }));
+    .map(({ row, score }) => {
+      const { [embeddingKey]: _embedding, ...safeRow } = row;
+      return {
+        ...safeRow,
+        relevance: Number(score.toFixed(6))
+      };
+    });
 }
