@@ -6,7 +6,8 @@ const OWNER_SCOPES = Object.freeze([
   "memory:read",
   "memory:write",
   "knowledge:read",
-  "knowledge:write"
+  "knowledge:write",
+  "evidence:read"
 ]);
 
 function resolveOwnerId(env) {
@@ -67,6 +68,9 @@ export function requiredScopeForRequest(pathname, method) {
     if (method === "GET") return "memory:read";
     if (method === "POST" || method === "DELETE") return "memory:write";
     return null;
+  }
+  if (pathname === "/v1/evidence" || pathname.startsWith("/v1/evidence/")) {
+    return method === "GET" ? "evidence:read" : null;
   }
   if (pathname === "/v1/knowledge" || pathname.startsWith("/v1/knowledge/")) {
     if (method === "GET") return "knowledge:read";
