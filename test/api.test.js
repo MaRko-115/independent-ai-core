@@ -14,6 +14,7 @@ test("health endpoint reports capabilities without claiming configured services"
   assert.equal(body.capabilities.persistent_conversations, false);
   assert.equal(body.capabilities.explicit_memory, false);
   assert.equal(body.capabilities.pdf_text_extraction, false);
+  assert.equal(body.capabilities.semantic_embeddings, false);
 });
 
 test("chat endpoint remains disabled until an API secret is configured", async () => {
@@ -221,4 +222,18 @@ test("valid text uploads report missing storage explicitly", async () => {
   }), { API_BEARER_TOKEN: "correct-token" });
   assert.equal(response.status, 503);
   assert.equal((await response.json()).error.code, "storage_not_configured");
+});
+
+test("health endpoint reports an injected embedding provider without claiming it is live", async () => {
+  const store = new SQLiteStore(":memory:", "embedding-health-owner", {
+    embeddingProvider: { async embed(texts) { return texts.map(() => [1, 0]); } }
+  });
+  try {
+    const response = await worker.fetch(makeRequest("/healthz"), { STORE: store });
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.capabilities.semantic_embeddings, true);
+  } finally {
+    store.close();
+  }
 });
