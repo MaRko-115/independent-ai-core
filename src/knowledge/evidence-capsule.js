@@ -69,12 +69,26 @@ function normalizeClaim(claim, index) {
   if (!claim || typeof claim !== "object" || Array.isArray(claim)) {
     throw new TypeError("claims[" + index + "] must be an object.");
   }
-  const allowed = new Set(["text", "anchor", "confidence"]);
+  const allowed = new Set(["text", "anchor", "confidence", "subject", "predicate", "object", "polarity"]);
   if (Object.keys(claim).some((key) => !allowed.has(key))) {
     throw new TypeError("claims[" + index + "] contains unsupported fields.");
   }
   const result = { text: boundedText(claim.text, "claim.text", 1000) };
   if (claim.anchor !== undefined) result.anchor = boundedText(claim.anchor, "claim.anchor", 500);
+  const structuredFields = ["subject", "predicate", "object"];
+  const suppliedStructuredFields = structuredFields.filter((field) => claim[field] !== undefined);
+  if (suppliedStructuredFields.length > 0 && suppliedStructuredFields.length !== structuredFields.length) {
+    throw new TypeError("Structured claims require subject, predicate, and object together.");
+  }
+  for (const field of structuredFields) {
+    if (claim[field] !== undefined) result[field] = boundedText(claim[field], "claim." + field, 500);
+  }
+  if (claim.polarity !== undefined) {
+    if (!["positive", "negative"].includes(claim.polarity)) {
+      throw new TypeError("claim.polarity must be positive or negative.");
+    }
+    result.polarity = claim.polarity;
+  }
   if (claim.confidence !== undefined) {
     if (!Number.isFinite(claim.confidence) || claim.confidence < 0 || claim.confidence > 1) {
       throw new TypeError("claim.confidence must be between 0 and 1.");
