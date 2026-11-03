@@ -125,6 +125,7 @@ test("D1 persists and retrieves semantic memory embeddings without returning vec
     .addMemory("أربي قطة في المنزل");
   assert.match(insertDb.calls[0].sql, /embedding_json/);
   assert.deepEqual(JSON.parse(insertDb.calls[0].values[6]), [1, 0, 0]);
+  assert.equal(insertDb.calls[0].values[7], "custom:test-embedding-v1");
 
   const searchDb = makeDb([
     { id: "semantic-memory", content: "أربي قطة في المنزل", tags_json: "[]",
