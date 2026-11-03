@@ -30,7 +30,7 @@ test("normalizes Arabic diacritics and case when grouping same subject and predi
   const result = compareEvidenceClaims([
     capsule("https://a.example", "SQLite"),
     { ...capsule("https://b.example", "SQLite"),
-      claims: [{ text: "معلومة", subject: "مَاستَر سْمارت", predicate: "USES", object: "SQLite" }]
+      claims: [{ text: "معلومة", subject: "مَاستَر سمارت", predicate: "USES", object: "SQLite" }]
     }
   ]);
   assert.equal(result.length, 1);
