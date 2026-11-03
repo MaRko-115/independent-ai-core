@@ -5,6 +5,7 @@ const PRIVACY = new Set(["public", "owner-private", "sensitive"]);
 const TRUST = new Set(["unverified", "community", "official", "owner-reviewed"]);
 const MAX_CLAIMS = 30;
 const MAX_TEXT = 2000;
+const ISO_WITH_ZONE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/;
 
 function boundedText(value, field, max = MAX_TEXT) {
   if (typeof value !== "string" || value.trim().length === 0 || value.length > max ||
@@ -12,6 +13,35 @@ function boundedText(value, field, max = MAX_TEXT) {
     throw new TypeError(field + " must be bounded plain text.");
   }
   return value.trim();
+}
+
+function parseTimestamp(value, field) {
+  if (typeof value !== "string") {
+    throw new TypeError(field + " must be an ISO-8601 timestamp with a timezone.");
+  }
+  const match = value.match(ISO_WITH_ZONE);
+  if (!match) throw new TypeError(field + " must be an ISO-8601 timestamp with a timezone.");
+
+  const [, year, month, day, hour, minute, second, zone] = match;
+  const dateParts = [Number(year), Number(month), Number(day)];
+  const timeParts = [Number(hour), Number(minute), Number(second)];
+  const calendar = new Date(Date.UTC(...dateParts));
+  if (calendar.getUTCFullYear() !== dateParts[0] ||
+      calendar.getUTCMonth() + 1 !== dateParts[1] ||
+      calendar.getUTCDate() !== dateParts[2] ||
+      timeParts[0] > 23 || timeParts[1] > 59 || timeParts[2] > 59) {
+    throw new TypeError(field + " contains an invalid calendar date or time.");
+  }
+  if (zone !== "Z") {
+    const offsetHours = Number(zone.slice(1, 3));
+    const offsetMinutes = Number(zone.slice(4, 6));
+    if (offsetHours > 23 || offsetMinutes > 59) {
+      throw new TypeError(field + " contains an invalid timezone offset.");
+    }
+  }
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) throw new TypeError(field + " must be a valid timestamp.");
+  return date;
 }
 
 function canonicalHttpUrl(value) {
@@ -47,7 +77,7 @@ function normalizeClaim(claim, index) {
     }
     result.confidence = claim.confidence;
   }
-  return result;
+  return Object.freeze(result);
 }
 
 export function createEvidenceCapsule(input) {
@@ -63,10 +93,7 @@ export function createEvidenceCapsule(input) {
   }
 
   const sourceUrl = canonicalHttpUrl(input.sourceUrl);
-  const retrievedAt = new Date(input.retrievedAt);
-  if (typeof input.retrievedAt !== "string" || !Number.isFinite(retrievedAt.getTime())) {
-    throw new TypeError("retrievedAt must be a valid timestamp.");
-  }
+  const retrievedAt = parseTimestamp(input.retrievedAt, "retrievedAt");
   if (typeof input.contentSha256 !== "string" || !SHA256.test(input.contentSha256)) {
     throw new TypeError("contentSha256 must be a SHA-256 hex digest.");
   }
@@ -86,16 +113,15 @@ export function createEvidenceCapsule(input) {
     retrievedAt: retrievedAt.toISOString(),
     contentSha256: input.contentSha256.toLowerCase(),
     title: boundedText(input.title, "title", 300),
-    claims: input.claims.map(normalizeClaim),
+    claims: Object.freeze(input.claims.map(normalizeClaim)),
     privacy: input.privacy,
     trust: input.trust,
     ownerApproved: input.ownerApproved === true
   };
 
   if (input.expiresAt !== undefined) {
-    const expiresAt = new Date(input.expiresAt);
-    if (typeof input.expiresAt !== "string" || !Number.isFinite(expiresAt.getTime()) ||
-        expiresAt.getTime() <= retrievedAt.getTime()) {
+    const expiresAt = parseTimestamp(input.expiresAt, "expiresAt");
+    if (expiresAt.getTime() <= retrievedAt.getTime()) {
       throw new TypeError("expiresAt must be later than retrievedAt.");
     }
     capsule.expiresAt = expiresAt.toISOString();
@@ -105,7 +131,12 @@ export function createEvidenceCapsule(input) {
 
 export function getEvidenceFreshness(capsule, now = new Date()) {
   if (!capsule || typeof capsule !== "object") throw new TypeError("capsule is required.");
-  if (capsule.expiresAt && Date.parse(capsule.expiresAt) <= new Date(now).getTime()) return "stale";
+  const currentTime = now instanceof Date ? now : new Date(now);
+  if (!Number.isFinite(currentTime.getTime())) throw new TypeError("now must be a valid date.");
+  if (capsule.expiresAt !== undefined) {
+    const expiry = parseTimestamp(capsule.expiresAt, "capsule.expiresAt");
+    if (expiry.getTime() <= currentTime.getTime()) return "stale";
+  }
   return "fresh";
 }
 
