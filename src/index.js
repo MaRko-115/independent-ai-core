@@ -112,7 +112,7 @@ async function route(request, env) {
         pdf_text_extraction: Boolean(env.DB || env.STORE) && env.PDF_INGESTION_ENABLED === "true",
         scanned_pdf_ocr: false,
         ranked_knowledge_retrieval: Boolean(env.DB || env.STORE),
-        semantic_embeddings: false,
+        semantic_embeddings: Boolean(env.EMBEDDING_PROVIDER || env.STORE?.embeddingProvider),
         tools: true,
         local_model_configured: Boolean(env.LOCAL_MODEL_NAME)
       }
