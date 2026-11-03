@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { D1Store, splitTextIntoChunks } from "../src/storage/d1-store.js";
 
-function makeDb() {
+function makeDb(rows = []) {
   const calls = [];
   return {
     calls,
@@ -10,7 +10,7 @@ function makeDb() {
       return {
         sql, values: [],
         bind(...values) { this.values = values; return this; },
-        async all() { calls.push({ method: "all", sql, values: this.values }); return { results: [] }; },
+        async all() { calls.push({ method: "all", sql, values: this.values }); return { results: rows }; },
         async run() { calls.push({ method: "run", sql, values: this.values }); return { meta: { changes: 1 } }; }
       };
     },
@@ -52,6 +52,18 @@ test("memory search loads a bounded owner-scoped candidate set for relevance ran
   assert.match(db.calls[0].sql, /WHERE owner_id = \?/);
   assert.match(db.calls[0].sql, /ORDER BY updated_at DESC LIMIT 1000/);
   assert.doesNotMatch(db.calls[0].sql, /instr\(/);
+});
+
+test("D1 memory search ranks Arabic matches after fetching owner-scoped candidates", async () => {
+  const db = makeDb([
+    { id: "m1", content: "مشروع الذكاء الاصطناعي المحلي", tags_json: '["استقلال"]', created_at: "2026-01-01", updated_at: "2026-01-01" },
+    { id: "m2", content: "وصفة خبز منزلية", tags_json: '["طبخ"]', created_at: "2026-01-02", updated_at: "2026-01-02" }
+  ]);
+  const results = await new D1Store(db, "owner-b").searchMemories("الذكاء الاصطناعي");
+  assert.equal(results.length, 1);
+  assert.equal(results[0].id, "m1");
+  assert.ok(results[0].relevance > 0);
+  assert.deepEqual(db.calls[0].values, ["owner-b"]);
 });
 
 test("memory deletion is restricted to the active owner scope", async () => {
