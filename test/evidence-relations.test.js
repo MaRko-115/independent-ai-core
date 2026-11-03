@@ -22,13 +22,14 @@ test("detects corroboration only across distinct source URLs", () => {
     capsule("https://a.example/doc#part", "SQLite")
   ]);
   assert.equal(result.length, 1);
-  assert.equal(result[0].status, "corroborated");
+  assert.equal(result[0].status, "single-source");
   assert.equal(result[0].values[0].sourceCount, 1);
 });
 
 test("normalizes Arabic diacritics and case when grouping same subject and predicate", () => {
   const result = compareEvidenceClaims([
-    capsule("https://a.example", "SQLite"),
+     { ...capsule("https://a.example", "SQLite"),
+      claims: [{ text: "معلومة", subject: "ماستر سمارت", predicate: "uses", object: "SQLite" }] },
     { ...capsule("https://b.example", "SQLite"),
       claims: [{ text: "معلومة", subject: "مَاستَر سمارت", predicate: "USES", object: "SQLite" }]
     }
