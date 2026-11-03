@@ -4,7 +4,9 @@ import { ModelRegistry } from "./core/model-registry.js";
 import { TaskRouter } from "./core/task-router.js";
 import { CloudflareWorkersAIProvider } from "./providers/cloudflare-ai.js";
 import { OpenAICompatibleProvider } from "./providers/openai-compatible.js";
+import { LocalIntentProvider } from "./providers/local-intent.js";
 import { createStore } from "./storage/factory.js";
+import { searchWeb } from "./tools/web-search.js";
 
 const MAX_MESSAGE_LENGTH = 12_000;
 const MAX_TEXT_UPLOAD_BYTES = 100_000;
@@ -29,6 +31,7 @@ function validateChatPayload(value) {
 
 function createRouter(env = {}) {
   const registry = new ModelRegistry();
+  registry.register(new LocalIntentProvider());
   registry.register(new CloudflareWorkersAIProvider({ binding: env.AI, model: env.CF_AI_MODEL }));
   registry.register(new OpenAICompatibleProvider({
     baseUrl: env.OPENAI_COMPAT_BASE_URL,
@@ -96,16 +99,48 @@ async function route(request, env) {
         request_validation: true,
         provider_registry: true,
         provider_fallback: true,
-        model_inference: router.registry.candidates({ task: "chat" }).length > 0,
+        local_inference: router.registry.candidates({ task: "chat" }).some((provider) => provider.id === "local-intent"),
+        model_inference: router.registry.candidates({ task: "chat" }).some((provider) => provider.id !== "local-intent"),
         persistent_conversations: Boolean(env.DB || env.STORE),
         explicit_memory: Boolean(env.DB || env.STORE),
         document_ingestion: Boolean(env.DB || env.STORE),
         pdf_text_extraction: Boolean(env.DB || env.STORE) && env.PDF_INGESTION_ENABLED === "true",
         scanned_pdf_ocr: false,
         semantic_retrieval: false,
-        tools: false
+        tools: Boolean(env.TAVILY_API_KEY),
+        web_search: Boolean(env.TAVILY_API_KEY)
       }
     });
+  }
+
+  if (url.pathname === "/v1/tools/search") {
+    if (request.method !== "POST") {
+      return jsonResponse({ error: { code: "method_not_allowed", message: "Use POST for this endpoint." } }, 405, { allow: "POST, OPTIONS" });
+    }
+    const auth = await isAuthorized(request, env);
+    if (auth === "not_configured") {
+      return jsonResponse({ error: { code: "authentication_not_configured", message: "The API is not enabled until its bearer secret is configured." } }, 503);
+    }
+    if (auth !== "authorized") {
+      return jsonResponse({ error: { code: "unauthorized", message: "A valid bearer token is required." } }, 401);
+    }
+    const parsed = await readJsonBody(request);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.value;
+    if (!body || typeof body !== "object" || Array.isArray(body) || typeof body.query !== "string") {
+      return jsonResponse({ error: { code: "invalid_request", message: "Provide a JSON object with a query string." } }, 400);
+    }
+    try {
+      const result = await searchWeb(body.query, env);
+      return jsonResponse(result);
+    } catch (error) {
+      const code = typeof error?.code === "string" ? error.code : "web_search_failed";
+      const status = code === "invalid_search_query" ? 400
+        : code === "search_not_configured" ? 503
+        : code === "search_timeout" ? 504
+        : 502;
+      return jsonResponse({ error: { code, message: error?.message || "Web search failed." } }, status);
+    }
   }
 
   const isMemoryPath = url.pathname === "/v1/memories" || url.pathname.startsWith("/v1/memories/");
