@@ -9,6 +9,6 @@
   "scripts": {
     "test": "node --test",
     "start:local": "node src/local/server.js",
-    "check": "node --check src/index.js && node --check src/http.js && node --check src/security.js && node --check src/core/model-registry.js && node --check src/core/task-router.js && node --check src/core/local-retrieval.js && node --check src/providers/contracts.js && node --check src/providers/cloudflare-ai.js && node --check src/providers/openai-compatible.js && node --check src/storage/d1-store.js && node --check src/storage/sqlite-store.js && node --check src/local/server.js && node --check src/local/web-ui.js && node --check src/knowledge/pdf.js && node --check web/app.js"
+    "check": "node --check src/index.js && node --check src/http.js && node --check src/security.js && node --check src/core/model-registry.js && node --check src/core/task-router.js && node --check src/core/local-retrieval.js && node --check src/providers/contracts.js && node --check src/providers/cloudflare-ai.js && node --check src/providers/openai-compatible.js && node --check src/storage/d1-store.js && node --check src/storage/sqlite-store.js && node --check src/local/server.js && node --check src/local/web-ui.js && node --check src/local/task-runner.js && node --check src/knowledge/pdf.js && node --check web/app.js"
   }
 }
