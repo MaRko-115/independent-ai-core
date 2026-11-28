@@ -21,13 +21,13 @@ export function listTasks() {
  * No caller-supplied command, arguments, shell syntax, or working directory is accepted.
  */
 export function runTask(taskId, options = {}) {
-  const task = TASKS[taskId];
-  if (!task) {
+  if (typeof taskId !== "string" || !Object.hasOwn(TASKS, taskId)) {
     return { ok: false, code: "task_not_allowed", message: "Task is not in the allowlist." };
   }
-
-  const timeout = Number.isInteger(options.timeoutMs)
-    ? Math.min(Math.max(options.timeoutMs, 1_000), 120_000)
+  const task = TASKS[taskId];
+  const requestedTimeout = options?.timeoutMs;
+  const timeout = Number.isInteger(requestedTimeout)
+    ? Math.min(Math.max(requestedTimeout, 1_000), 120_000)
     : 60_000;
 
   const result = spawnSync(task.command, task.args, {
